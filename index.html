@@ -1972,29 +1972,27 @@ ${trimmedText}` }], true);
     try {
       const trimmedProfile = profile.slice(0, 500);
       const resultText = await callClaude([{ role:'user', content:
-        `TASK: Search the web for entry-level / new-grad job postings in ${loc} that were posted within the last 24 hours (or are currently active and recent) matching this candidate's profile.
+        `TASK: Search LinkedIn and Indeed for recent job postings in ${loc} that match this candidate's profile. Focus on jobs posted in the last few days.
 
 CANDIDATE PROFILE:
 ${trimmedProfile}
 
-Search strategy:
-1. Search for recent job postings matching the candidate's background — try queries like:
-   - "entry level investment analyst ${loc} posted today"
-   - "new grad financial analyst ${loc} jobs 2026"
-   - "junior data analyst finance ${loc} recent"
-   - "business analyst ${loc} new grad 2026"
-   - Adapt search terms based on the candidate's specific skills and target roles
-2. For each job found, search for the company's career page to get the full job description
-3. Score each job for fit with the candidate's profile
+Search strategy — run multiple searches:
+1. Search LinkedIn: "site:linkedin.com/jobs ${loc}" + role keywords from the profile (e.g. "analyst", "finance", "data")
+2. Search Indeed: "site:indeed.com ${loc}" + role keywords
+3. Also try: "${loc} entry level [role] jobs 2026" without site filter
+4. Try at least 4-5 different search queries to cover different role types the candidate fits
 
-For each job return: company, role, location, description (as much JD text as possible from the career page), url (company career page link), salary (if found, else ""), score (1-10 fit), reason (one sentence).
+For each job found, try to find the company's own career page for the full description.
+
+For each job return: company, role, location, description (as much JD text as possible), url (career page or job board link), salary (if found, else ""), score (1-10 fit), reason (one sentence).
 
 Scoring: 9-10 excellent fit, 7-8 good, 5-6 partial, 1-4 poor.
 
 Return ONLY a JSON array:
-[{"company":"Acme","role":"Analyst","location":"Toronto","description":"Full JD text...","url":"https://careers.acme.com/...","salary":"","score":8,"reason":"Strong match"}]
+[{"company":"Acme","role":"Analyst","location":"Toronto","description":"Full JD text...","url":"https://...","salary":"","score":8,"reason":"Strong match"}]
 
-Find at least 5 jobs if possible. Only include jobs that score 5 or above.` }], true);
+Find at least 5 jobs. Only include jobs that score 5 or above.` }], true);
 
       const rawJobs = parseArr(resultText);
       if (!rawJobs.length) {
