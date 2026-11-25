@@ -11,7 +11,7 @@
 /* ───────── tokens ───────── */
 html:root[data-suite-scale="fluid"]{
   /* the 1230 composition scales as one object, then stops growing at 1920 */
-  font-size:clamp(16px,calc(100vw * 16 / 1230),calc(16px * 1920 / 1230));
+  font-size:clamp(16px,calc(calc(100 * var(--suite-vw)) * 16 / 1230),calc(16px * 1920 / 1230));
   --font-serif:"Noto Serif SC Variable","Songti SC","Noto Serif CJK SC","Source Han Serif SC",Georgia,serif;
   --font-plain:"Hanken Grotesk","PingFang SC","Noto Sans SC",sans-serif;
   --font-sans:var(--font-serif);--font-display:var(--font-serif);--font-mono:var(--font-serif);
