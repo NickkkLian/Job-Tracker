@@ -2915,7 +2915,8 @@ For each job return: company, role (the exact title on the career page), locatio
   });}
 
   // Fuzzy match for duplicate detection — handles "RBC" vs "Royal Bank of Canada", "Analyst" vs "Financial Analyst I"
-  const norm = s => (s||'').toLowerCase().replace(/[^a-z0-9 ]/g,'').replace(/\s+/g,' ').trim();
+  // Latin accents are folded (Nestlé = Nestle); NFC puts other scripts' marks and syllables back together.
+  const norm = s => (s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').normalize('NFC').toLowerCase().replace(/[^\p{L}\p{M}\p{N} ]/gu,'').replace(/\s+/g,' ').trim();
   const fuzzy = (a, b) => { const na=norm(a), nb=norm(b); if (!na||!nb) return false; return na===nb || (na.length>3 && nb.length>3 && (na.includes(nb) || nb.includes(na))); };
 
   async function addToTracker() {return HubSettingsRuntime.track(async()=>{/* settings workflow */
@@ -2924,7 +2925,7 @@ For each job return: company, role (the exact title on the career page), locatio
     const newJobs = [];
     let skipped = 0;
     for (const j of toAdd) {
-      if (jobs.some(e => fuzzy(e.company, j.company) && fuzzy(e.role, j.role))) { skipped++; continue; }
+      if ([...jobs, ...newJobs].some(e => fuzzy(e.company, j.company) && fuzzy(e.role, j.role))) { skipped++; continue; }
       newJobs.push({ id:newId(), dateAdded:new Date().toISOString(), company:j.company||'', role:j.role||'', location:j.location||'', salaryRange:j.salary||'', applicationDeadline:'', status:'interested', jdText:j.description||'', notes:[j.url?`Apply: ${j.url}`:'', j.salary?`Salary: ${j.salary}`:''].filter(Boolean).join('\n') });
     }
     if (!newJobs.length) { setMsg(T(`所选的 ${skipped} 个职位都已在你的追踪中（按公司+职位模糊匹配）。`,`All ${skipped} selected job${skipped!==1?'s':''} already in your tracker (fuzzy-matched by company + role).`)); setAdding(false); return; }
