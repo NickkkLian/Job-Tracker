@@ -954,7 +954,7 @@ function stripMd(md) {
 
 function newId() { return `${Date.now()}_${Math.random().toString(36).slice(2,8)}`; }
 // Dates follow the page's language, not the browser's (the Chinese page used to show "9 Sept 2026")
-function fmtDate(iso) { if (!iso) return ''; const d = new Date(iso); if (isNaN(d)) return String(iso); return d.toLocaleDateString(lang === 'zh' ? 'zh-CN' : 'en-GB', {year:'numeric',month:'short',day:'numeric'}); }
+function fmtDate(iso) { if (!iso) return ''; const d = new Date(iso); if (isNaN(d)) return String(iso); return d.toLocaleDateString(lang === 'zh' ? 'zh-CN' : 'en-GB', {year:'numeric',month:'short',day:'numeric',...(/^\d{4}-\d{2}-\d{2}$/.test(iso)&&{timeZone:'UTC'})}); }
 function fmtNum(n) { return Math.round(n).toLocaleString(lang === 'zh' ? 'zh-CN' : 'en-GB'); }
 
 // ════════════════════════════════════════════════════════════════
@@ -1036,7 +1036,7 @@ function parseJdFields(text) {
   if (deadlineRaw) {
     const d = new Date(deadlineRaw);
     if (!isNaN(d.getTime()) && d.getFullYear() > 2020) {
-      deadline = d.toISOString().slice(0, 10);
+      deadline = /^\d{4}-\d{2}-\d{2}$/.test(deadlineRaw) ? deadlineRaw : localISO(d);
     }
   }
 
@@ -3231,7 +3231,7 @@ function InsightsTab({ jobs, regionName, onWorking, onAdd, desk }) {
     const last30 = jobs.filter(j=>now-new Date(j.dateAdded).getTime()<30*86400000).length;
     const coMap = {}; jobs.forEach(j=>{if(j.company) coMap[j.company]=(coMap[j.company]||0)+1;});
     const topCos = Object.entries(coMap).sort((a,b)=>b[1]-a[1]).slice(0,5);
-    const upcoming = jobs.filter(j=>j.applicationDeadline && new Date(j.applicationDeadline)>new Date() && j.status==='interested')
+    const upcoming = jobs.filter(j=>j.status==='interested' && (ApplyKits.days(j.applicationDeadline,localISO(new Date())) ?? (new Date(j.applicationDeadline)>new Date() ? 0 : -1)) >= 0)
       .sort((a,b)=>new Date(a.applicationDeadline)-new Date(b.applicationDeadline)).slice(0,5);
     return { responseRate, offerRate, last7, last30, topCos, total, applied, upcoming };
   }, [jobs]);
