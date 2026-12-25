@@ -58,12 +58,13 @@ function ghWriteLinked(changes,retryFiles=null) {
   const queues=files.map(f=>saveQueues[f.path]||(saveQueues[f.path]={chain:Promise.resolve(),waiting:null}));
   const blockers=queues.map(q=>q.chain);
   queues.forEach(q=>{q.waiting=null;});
+  files.forEach(f=>UnsavedCopy.keep(unsavedKey(f.path),f.base,f.value));
   const revisions=files.map(f=>jobSaveStatus.pending(f.path,()=>ghWriteLinked(changes,files)));
   const task=Promise.all(blockers).then(async()=>{
     const tokens=files.map((f,i)=>jobSaveStatus.start(f.path,revisions[i]));
     const {repo,token}=ghCfg();
     const request=async(suffix,method='GET',body)=>{
-      const r=await fetch(`https://api.github.com/repos/${repo}${suffix}`,{method,headers:ghHdrs(token),cache:'no-store',...(body?{body:JSON.stringify(body)}:{})});
+      const r=await fetch(`https://api.github.com/repos/${repo}${suffix}`,{method,headers:ghHdrs(token),cache:'no-store',signal:AbortSignal.timeout(120000),...(body?{body:JSON.stringify(body)}:{})});
       if(!r.ok){const e=new Error(`GitHub ${r.status}`);e.status=r.status;throw e;}return r.json();
     };
     try {
@@ -76,6 +77,7 @@ function ghWriteLinked(changes,retryFiles=null) {
         const holder=fileHolders[f.path],q=queues[i];
         if(q.waiting){q.waiting.value=SafeMerge.rebase(f.before,values[i],q.waiting.value);jobLatestWrites.set(f.path,{value:SafeMerge.snapshot(q.waiting.value),opts:q.waiting.opts});}
         if(holder)holder.set(SafeMerge.rebase(f.before,values[i],holder.get()));
+        if(q.waiting)UnsavedCopy.keep(unsavedKey(f.path),baseCache[f.path],q.waiting.value);else UnsavedCopy.drop(unsavedKey(f.path));
         jobFailedPaths.delete(f.path);jobSaveStatus.succeed(tokens[i],new Date());
       });
       return values;

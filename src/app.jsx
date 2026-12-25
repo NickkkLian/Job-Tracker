@@ -255,6 +255,8 @@ async function ghFetchFile(path) {return HubSettingsRuntime.track(async()=>{/* s
   return { text: frB64(b64), sha: d.sha };
 });}
 
+const unsavedKey = path => ghCfg().repo + '/' + path;
+
 async function ghRead(path) {return HubSettingsRuntime.track(async()=>{/* settings workflow */
   const { token, repo } = ghCfg();
   if (!token || !repo) return null;
@@ -262,7 +264,16 @@ async function ghRead(path) {return HubSettingsRuntime.track(async()=>{/* settin
   const text = f ? f.text : null;
   baseCache[path] = parseFile(path, text);   // a .json file that does not parse throws here: not a read that worked
   if (f) shaCache[path] = f.sha; else delete shaCache[path];
-  return text;
+  const left = await UnsavedCopy.left(unsavedKey(path));   // of a page that was closed before GitHub had its edits
+  if (!left) return text;
+  const file = baseCache[path], conflicts = [];
+  let now = SafeMerge.merge3(left.base, file, left.data, { conflicts });
+  // As in a normal save: only the derived resumeDb.txt keeps this page's copy without a question.
+  if (conflicts.length) now = SafeMerge.merge3(left.base, file, left.data, { pick: path === PATHS.resumeDb ? 'mine'
+    : await SafeMerge.ask(conflicts.map(c => ({ ...c, path: [path, ...c.path] })), T) });
+  if (SafeMerge.same(now, file)) { UnsavedCopy.drop(unsavedKey(path)); return text; }
+  ghWrite(path, now).catch(dispatchSaveErr);
+  return isJsonPath(path) ? JSON.stringify(now) : now;
 });}
 
 function ghPut(path, text, sha) {
@@ -299,6 +310,7 @@ function itemLabel(x) { return x && typeof x === 'object' ? ([x.company, x.role]
 // opts.derived: the content is rebuilt from another file (resumeDb.txt from the sections): a conflict keeps this page's.
 function ghWrite(path, value, opts = {}) {
   jobLatestWrites.set(path,{value:SafeMerge.snapshot(value),opts});
+  UnsavedCopy.keep(unsavedKey(path), baseCache[path], value);
   const revision=jobSaveStatus.pending(path,()=>{const latest=jobLatestWrites.get(path);return ghWrite(path,latest.value,latest.opts);});
   const q = saveQueues[path] || (saveQueues[path] = { chain: Promise.resolve(), waiting: null });
   if (q.waiting) { q.waiting.value = value; q.waiting.opts = opts; q.waiting.revision=revision; return q.waiting.done; }
@@ -332,6 +344,7 @@ async function ghWriteNow(path, value, opts, q, revision) {return HubSettingsRun
     const h = fileHolders[path];
     if (h) { const next = SafeMerge.rebase(sent, r.data, h.get()); ReactDOM.flushSync(() => h.set(next)); }
   }
+  if (q.waiting) UnsavedCopy.keep(unsavedKey(path), baseCache[path], q.waiting.value); else UnsavedCopy.drop(unsavedKey(path));
   jobFailedPaths.delete(path);jobSaveStatus.succeed(attempt,r.wrote?new Date():null);return r;
   }catch(error){if(!(path in baseCache)&&ghConfigured())error.readFailure=true;jobFailedPaths.add(path);jobSaveStatus.fail(attempt,error);throw error;}
 });}

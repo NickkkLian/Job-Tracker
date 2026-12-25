@@ -3,7 +3,7 @@
 <html lang="en" data-suite-scale="fluid">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="script-src 'self' 'sha256-3zLLbLXBlNx34slDVnv9zr94g8i+6uj1q9Pt67qLNQo=' 'sha256-NRpteoAVfVihvCEQ3QMf/H/h7qCficmenJ6kk2FRouA=' 'sha256-1lt1JlYF7m66Y0fdxs4BdOVS4Teb8gt1K9P5wWNJIJc=' 'sha256-FdNqBWWbPsW1y+5xSUfXoqDI2ZZUtTy86HRx2CF/Pqk='">
+<meta http-equiv="Content-Security-Policy" content="script-src 'self' 'sha256-3zLLbLXBlNx34slDVnv9zr94g8i+6uj1q9Pt67qLNQo=' 'sha256-NRpteoAVfVihvCEQ3QMf/H/h7qCficmenJ6kk2FRouA=' 'sha256-1lt1JlYF7m66Y0fdxs4BdOVS4Teb8gt1K9P5wWNJIJc=' 'sha256-6+38Gg6GsEQ/AkMQriV9d7Jp62XzMqVAXnmZqGdOD6Y='">
 <script>/*zoom-unit*/(function(){try{if(!window.matchMedia||!matchMedia("(hover: hover) and (pointer: fine)").matches)return;var r=document.documentElement;function s(){if(outerWidth>0)r.style.setProperty("--win-w",outerWidth+"px")}s();["resize","load","pageshow"].forEach(function(e){addEventListener(e,s)})}catch(e){}})();</script>
 <script src="assets/settings-standard/core.js"></script>
 <script src="assets/settings-standard/save-status.js"></script>
@@ -36,7 +36,9 @@
 <link rel="stylesheet" href="assets/fonts/noto-serif-sc/index.css">
 <link rel="stylesheet" href="ledger.css">
 <link rel="stylesheet" href="desk.css">
-<script src="assets/first-read.js?v=c0ae9ea0f2b1"></script>
+<script src="assets/github-request-limit.js?v=97c43397e255"></script>
+<script src="assets/unsaved-copy.js?v=ae03e46ffe9c"></script>
+<script src="assets/first-read.js?v=2f2f84947f0e"></script>
 </head>
 <body>
 <!-- the page before React mounts: the band with the mark, and three skeleton lines -->
@@ -71,7 +73,22 @@ const SafeMerge = (() => {
   const canon = (v) => JSON.stringify(v, (k, x) => (isObj(x)
     ? Object.keys(x).sort().reduce((o, key) => { o[key] = x[key]; return o; }, {})
     : x));
-  const same = (a, b) => canon(a) === canon(b);
+  const has = (o, key) => Object.prototype.propertyIsEnumerable.call(o, key);
+  const parts = (x) => x !== null && typeof x === 'object' && typeof x.toJSON !== 'function' && !has(x, '__proto__');
+  /** The answer of canon(a) === canon(b) without writing both out, which stopped a page of 3 MB at every save. Lists and objects
+   *  are walked; whatever is neither (undefined, NaN, a date and its text) is left to canon. */
+  const same = (a, b) => {
+    if (a === b) return true;
+    if (!parts(a) || !parts(b)) return canon(a) === canon(b);
+    if (Array.isArray(a) || Array.isArray(b)) {
+      if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+      for (let i = 0; i < a.length; i++) if (!same(a[i], b[i]) && canon([a[i]]) !== canon([b[i]])) return false;   // nothing counts as null here
+      return true;
+    }
+    for (const key of Object.keys(a)) if (!same(a[key], has(b, key) ? b[key] : undefined)) return false;
+    for (const key of Object.keys(b)) if (!has(a, key) && canon(b[key]) !== undefined) return false;
+    return true;
+  };
   const TIME_KEY = /^(updated_?at|modified_?at|date_?modified|last_?modified|last_?update(d|_?time)?|saved_?at|synced_?at|generated_?at|updated|modified)$/i;
   const idOf = (x) => (isObj(x) && (typeof x.id === 'string' || typeof x.id === 'number') && x.id !== '' ? String(x.id) : null);
   const byIdArray = (a) => Array.isArray(a) && a.every((x) => idOf(x) !== null) && new Set(a.map(idOf)).size === a.length;
@@ -84,9 +101,28 @@ const SafeMerge = (() => {
     return s.length > 40 ? s.slice(0, 40) + '…' : s;
   };
 
+  /* Writes that ended without an answer (the line dropped, the time limit, the phone put away). GitHub may have stored them
+     all the same. When the file read next already holds everything such a write carried, it is this page's own earlier
+     version, and the merge starts from there. Starting from the older base asked the owner to choose between two versions
+     of his own words, and silently brought back what he had changed back or deleted in the meantime (2026-12-24).
+     Each: base and data = the page's own when it saved; from and put = what the last try merged from and sent. */
+  const unanswered = [];
+  function ownVersion(base, theirs) {
+    const w = unanswered.find((u) => {
+      const conflicts = [];
+      return same(u.base, base) && same(merge3(u.from, theirs, u.put, { asGiven: true, conflicts }), theirs) && !conflicts.length;
+    });
+    return w ? w.data : base;
+  }
+
+  /** For an app that skips a save when the page equals its base: after a write without an answer the file may differ from that
+   *  base, so there is something to save (he changed the value back). */
+  const unsure = (base) => unanswered.some((u) => same(u.base, base));
+
   /** Three-way merge. opt.pick: 'mine' | 'theirs' decides conflicts; without it conflicts are collected into
    *  opt.conflicts ({ path, theirs, ours }) and theirs is kept for now. Returns the merged value (undefined = removed). */
   function merge3(base, theirs, ours, opt = {}, path = []) {
+    if (!path.length && !opt.asGiven) base = ownVersion(base, theirs);
     if (same(ours, base)) return theirs;                       // this page did not change it
     if (same(theirs, base) || same(ours, theirs)) return ours; // only this page changed it, or both made the same change
     if (isObj(base) && isObj(theirs) && isObj(ours)) {
@@ -147,8 +183,7 @@ const SafeMerge = (() => {
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
   const show = (v, T) => {
     if (v === undefined) return T('（没有／已删除）', '(absent / deleted)');
-    const s = typeof v === 'string' ? v : JSON.stringify(v, null, 2);
-    return s.length > 600 ? s.slice(0, 600) + ' …' : s;
+    return typeof v === 'string' ? v : JSON.stringify(v, null, 2);
   };
   const where = (path) => path.map((p) => (typeof p === 'object' ? `「${p.label}」` : p)).join(' › ') || '（整个文件）';
 
@@ -187,6 +222,22 @@ const SafeMerge = (() => {
       }));
       ov.appendChild(box);
       document.body.appendChild(ov);
+      // A long text scrolls in its field: both sides open where they begin to differ, with some of the same text above. A click
+      // takes the whole of it, to copy: by hand 20,000 characters cannot be selected on a phone.
+      const fields = [...box.querySelectorAll('pre')];
+      fields.forEach((field, i) => {
+        const node = field.firstChild;
+        if (!node) return;
+        const mine = field.textContent, other = fields[i ^ 1].textContent;
+        if (mine.length > 600) field.style.userSelect = field.style.webkitUserSelect = 'all';
+        if (mine === other) return;
+        let at = 0;
+        while (at < mine.length - 1 && mine[at] === other[at]) at++;
+        const range = document.createRange();
+        range.setStart(node, Math.max(0, at - 1));
+        range.setEnd(node, at + 1);
+        field.scrollTop = range.getBoundingClientRect().top - field.getBoundingClientRect().top - field.clientHeight / 3;
+      });
     });
   }
 
@@ -196,11 +247,21 @@ const SafeMerge = (() => {
    *  Resolves { sha, data, merged, wrote }: the file's new sha, the data now in the file, whether a merge happened, and
    *  whether anything was written. Throws on other HTTP errors, or when the page never read the file. */
   async function save({ data, sha, base, put, get, T, tries = 4, askFn = ask }) {
+    const page = { base, data };
+    const settled = () => { for (let k = unanswered.length; k--;) if ([unanswered[k].base, unanswered[k].data].some((v) => same(v, page.base))) unanswered.splice(k, 1); };
     let merged = false;
     for (let i = 0; i < tries; i++) {
-      const r = await put(data, sha);
+      let r, j = {};
+      try {
+        r = await put(data, sha);
+        if (r.ok) j = await r.json();
+      } catch (e) {
+        unanswered.unshift({ ...page, from: base, put: data });
+        if (unanswered.length > 4) unanswered.splice(3, 1);   // of a long time offline: the last three and the first, which may have arrived
+        throw e;
+      }
       if (r.ok) {
-        const j = await r.json().catch(() => ({}));
+        settled();
         return { sha: (j.content && j.content.sha) || null, data, merged, wrote: true };
       }
       if (!(r.status === 409 || (r.status === 422 && !sha))) {
@@ -219,7 +280,7 @@ const SafeMerge = (() => {
       base = remote.json;
       sha = remote.sha;
       data = next;
-      if (same(next, remote.json)) return { sha, data, merged, wrote: false };
+      if (same(next, remote.json)) { settled(); return { sha, data, merged, wrote: false }; }
     }
     throw new Error(T('文件在别处一直在变，请刷新页面后再试。', 'The file keeps changing elsewhere. Reload the page and try again.'));
   }
@@ -270,7 +331,7 @@ const SafeMerge = (() => {
     return { text, sha: j.sha };
   }
 
-  return { merge3, same, canon, ask, save, rebase, serial, snapshot, formChanges, fetchFile };
+  return { merge3, same, canon, ask, save, rebase, serial, snapshot, formChanges, fetchFile, unsure };
 })();
 const GhostFlags = (() => {
   const DEFAULTS = { maxAgeDays: 30, twoOf: 2 };
@@ -842,12 +903,13 @@ function ghWriteLinked(changes, retryFiles = null) {
   queues.forEach((q) => {
     q.waiting = null;
   });
+  files.forEach((f) => UnsavedCopy.keep(unsavedKey(f.path), f.base, f.value));
   const revisions = files.map((f) => jobSaveStatus.pending(f.path, () => ghWriteLinked(changes, files)));
   const task = Promise.all(blockers).then(async () => {
     const tokens = files.map((f, i) => jobSaveStatus.start(f.path, revisions[i]));
     const { repo, token } = ghCfg();
     const request = async (suffix, method = "GET", body) => {
-      const r = await fetch(`https://api.github.com/repos/${repo}${suffix}`, { method, headers: ghHdrs(token), cache: "no-store", ...body ? { body: JSON.stringify(body) } : {} });
+      const r = await fetch(`https://api.github.com/repos/${repo}${suffix}`, { method, headers: ghHdrs(token), cache: "no-store", signal: AbortSignal.timeout(12e4), ...body ? { body: JSON.stringify(body) } : {} });
       if (!r.ok) {
         const e = new Error(`GitHub ${r.status}`);
         e.status = r.status;
@@ -877,6 +939,8 @@ function ghWriteLinked(changes, retryFiles = null) {
           jobLatestWrites.set(f.path, { value: SafeMerge.snapshot(q.waiting.value), opts: q.waiting.opts });
         }
         if (holder) holder.set(SafeMerge.rebase(f.before, values[i], holder.get()));
+        if (q.waiting) UnsavedCopy.keep(unsavedKey(f.path), baseCache[f.path], q.waiting.value);
+        else UnsavedCopy.drop(unsavedKey(f.path));
         jobFailedPaths.delete(f.path);
         jobSaveStatus.succeed(tokens[i], /* @__PURE__ */ new Date());
       });
@@ -1570,6 +1634,7 @@ async function ghFetchFile(path) {
     return { text: frB64(b64), sha: d.sha };
   });
 }
+const unsavedKey = (path) => ghCfg().repo + "/" + path;
 async function ghRead(path) {
   return HubSettingsRuntime.track(async () => {
     const { token, repo } = ghCfg();
@@ -1579,7 +1644,17 @@ async function ghRead(path) {
     baseCache[path] = parseFile(path, text);
     if (f) shaCache[path] = f.sha;
     else delete shaCache[path];
-    return text;
+    const left = await UnsavedCopy.left(unsavedKey(path));
+    if (!left) return text;
+    const file = baseCache[path], conflicts = [];
+    let now = SafeMerge.merge3(left.base, file, left.data, { conflicts });
+    if (conflicts.length) now = SafeMerge.merge3(left.base, file, left.data, { pick: path === PATHS.resumeDb ? "mine" : await SafeMerge.ask(conflicts.map((c) => ({ ...c, path: [path, ...c.path] })), T) });
+    if (SafeMerge.same(now, file)) {
+      UnsavedCopy.drop(unsavedKey(path));
+      return text;
+    }
+    ghWrite(path, now).catch(dispatchSaveErr);
+    return isJsonPath(path) ? JSON.stringify(now) : now;
   });
 }
 function ghPut(path, text, sha) {
@@ -1614,6 +1689,7 @@ function itemLabel(x) {
 }
 function ghWrite(path, value, opts = {}) {
   jobLatestWrites.set(path, { value: SafeMerge.snapshot(value), opts });
+  UnsavedCopy.keep(unsavedKey(path), baseCache[path], value);
   const revision = jobSaveStatus.pending(path, () => {
     const latest = jobLatestWrites.get(path);
     return ghWrite(path, latest.value, latest.opts);
@@ -1673,6 +1749,8 @@ async function ghWriteNow(path, value, opts, q, revision) {
           ReactDOM.flushSync(() => h.set(next));
         }
       }
+      if (q.waiting) UnsavedCopy.keep(unsavedKey(path), baseCache[path], q.waiting.value);
+      else UnsavedCopy.drop(unsavedKey(path));
       jobFailedPaths.delete(path);
       jobSaveStatus.succeed(attempt, r.wrote ? /* @__PURE__ */ new Date() : null);
       return r;

@@ -7,7 +7,7 @@ function fixture(){
  const source=fs.readFileSync(new URL('../src/ledger.jsx',import.meta.url),'utf8');
  const retries=[];let jobs=[{id:'j',status:'interested',notes:'Original'}],resolveSave;
  const c=vm.createContext({Date,Map,Set,Promise,JSON,URL,URLSearchParams,console,
-  baseCache:{'jobs.json':structuredClone(jobs)},fileHolders:{'jobs.json':{get:()=>jobs,set:value=>{jobs=value;}}},saveQueues:{},jobLatestWrites:new Map(),jobFailedPaths:new Set(),shaCache:{},
+  baseCache:{'jobs.json':structuredClone(jobs)},fileHolders:{'jobs.json':{get:()=>jobs,set:value=>{jobs=value;}}},saveQueues:{},unsavedKey:path=>path,UnsavedCopy:{keep(){},drop(){}},jobLatestWrites:new Map(),jobFailedPaths:new Set(),shaCache:{},
   jobSaveStatus:{pending:(path,retry)=>{retries.push(retry);return 1;},start:()=>1,succeed:()=>{},fail:()=>{}},ghCfg:()=>({repo:'sample/fixture',token:'fake'}),ghHdrs:()=>({}),fetch:()=>{throw Error('Unexpected network');},T:(zh,en)=>en,
   saveLinkedFiles:()=>new Promise(resolve=>{resolveSave=resolve;})});
  vm.runInContext(html.slice(html.indexOf('const SafeMerge ='),html.indexOf('/*__APP_JS__*/')),c);
