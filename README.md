@@ -62,12 +62,15 @@ under [Ghost check](#ghost-check-is-anyone-actually-hiring).
 
 ## What's in it
 
-The navigation has two groups: the views that belong to the region you are in, and the ones every region shares.
+The bar has Now, Applications, Apply kits, Insights and Alerts; **More** holds My profile, Resumes, Diagnosis and Ghost check
+(on a phone also Insights and Alerts). Applications, Insights and Alerts belong to the region you are in; the others are
+shared by every region.
 
 | View | What it does |
 |---|---|
+| **Now** | The one step that is yours, with the days left and the button that opens its kit; below it what is coming up, who you are talking to and what was sent |
 | **Add job** | Paste a job description or upload one (`.txt/.md/.docx/.pdf`). An upload fills the empty fields — company, role, location, salary, deadline — from the text, heuristically; for pasted text, *Fill fields from the description* does the same. You check them before saving. Tier (T1–T4) and status are on the same form |
-| **Tracker** | Applications grouped into populated stages, with search, tier filters and matching counts. To apply opens Tier 1 first and remembers folded tiers per region. Desktop cards have a keyboard-accessible Move to… menu; phone puts work in progress first and uses Status in the job details. Delete application is in details with confirmation. Opening a job also gives prompt generators for a tailored resume, cover letter, interview prep, networking plan and job-description analysis — copied into Claude.ai, no API key needed — translation prompts, and PDF slots that sync to the repo |
+| **Applications** | The region's jobs by where each one stands: Talking, Ready to send, Sent, No reply, Saved, Working and Closed, without the empty groups, with search and tier filters. Saved opens Tier 1 first and remembers folded tiers per region. Desktop cards have a keyboard-accessible Move to… menu; on a phone, use Status in the job details. Delete application is in details with confirmation. Opening a job also gives prompt generators for a tailored resume, cover letter, interview prep, networking plan and job-description analysis — copied into Claude.ai, no API key needed — translation prompts, and PDF slots that sync to the repo |
 | **Insights** | Where every application stands: a pipeline chart (or the same numbers as a table) whose parts add up to the whole, response and offer rates, upcoming deadlines and the companies you applied to most |
 | **Alerts** | Optional, needs an Anthropic key: paste a LinkedIn job-alert email; Claude looks up each posting on the company's careers page and scores it against your profile, and the ones you tick go into the tracker. *Discover new jobs* has Claude run up to five web searches for postings from the last 24 hours that fit your profile and score them the same way. It searches the region picked at the top: each of the twelve regions names its own place and main cities in the search (Remote / Global asks for fully remote roles open to any country) |
 | **My profile** | A sectioned profile (upload files, or start from a skeleton and per-role skills blocks), a translation glossary, and formatting rules that go into every resume prompt |
@@ -75,7 +78,7 @@ The navigation has two groups: the views that belong to the region you are in, a
 | **Resumes** | A library of resume versions: preview, rename, download, delete, or use one as your profile |
 | **Ghost check** | One line per posting: the link, then what the posting says (company, title, posted date). Each line gets *probably not hiring*, *check first*, *not enough to tell* or *no warning signs found*, with the reasons and the evidence behind it. A link on its own comes back *not enough to tell*, because the page does not open links. No score, no AI, no account needed (below) |
 
-**Apply** collects reviewed private application kits, resume downloads, exact-text
+**Apply kits** collects reviewed private application kits, resume downloads, exact-text
 copy controls, preparation actions and saved application/follow-up dates. Each kit
 has a direct `#apply/<id>` link. See [private kit storage and setup](docs/apply-kits.md)
 and [the additional browser checks](test/README.md). Kit content and selected resumes
@@ -85,7 +88,7 @@ save fails.
 
 ### Batch tailoring (optional, needs an Anthropic key)
 
-For every "Interested" job with a JD, one API call returns the tailored resume as **structured
+For every saved job with a job description, one API call returns the tailored resume as **structured
 JSON** (sections → entries → bullets); a small jsPDF renderer lays it out as a one-page Letter PDF
 with the same column geometry the Claude.ai prompts specify. Results are pushed to the repo and
 cached locally. A job whose resume is already in the repo is skipped before any API call, so a run in
