@@ -98,7 +98,8 @@ function TodayTab({region, jobs, setJobs, desk, onOpen, go, resumeDb, formatting
 
   const openEntry = row => { if (row.kit) location.hash = kitHref(row.kit, Ledger.openSteps(row.kit, row.record)[0]?.id); else onOpen(row.job.id); };
   const answers = items.answers.filter(i => !hidden(i)), yours = items.yours.filter(i => !hidden(i)), soon = items.soon.filter(i => !hidden(i));
-  const cards = [...answers, ...soon.filter(i => i.ask.kind === 'code'), ...yours, ...soon.filter(i => i.ask.kind !== 'code')];
+  // two answers at most lead, so a conversation that has run for weeks never pushes a hand-off step off the sheet
+  const cards = [...answers.slice(0, 2), ...soon.filter(i => i.ask.kind === 'code'), ...yours, ...answers.slice(2), ...soon.filter(i => i.ask.kind !== 'code')];
   const total = items.answers.filter(i => !doneMap[i.key]).length + items.yours.length + items.asks.filter(i => !doneMap[i.key]).length;
 
   const keys = e => {

@@ -205,6 +205,16 @@ kbd{font-size:.8125rem}
   .today,.jobpage{grid-template-columns:minmax(0,1fr);gap:2rem}
   .sheet,.job-side{position:static;max-height:none}
 }
+/* the save state keeps 6px from its neighbours at every width, also when the fluid scale grows the type */
+@media(min-width:900px){
+  .topbar #job-save-status{margin-right:.5rem;column-gap:.5rem}
+  .topbar .region-menu{margin-right:.5rem}
+}
+@media(min-width:900px) and (max-width:1040px){
+  .topbar .brand{margin-right:.5rem}
+  .topbar .desktop-nav a{padding-inline:.5rem}
+  .topbar #job-save-status{padding-left:.5rem}
+}
 @media(max-width:899px){
   .desktop-nav{display:none}
   .bottom-nav{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));position:fixed;inset:auto 0 0;z-index:20;background:var(--bg);border-top:1px solid var(--border);box-shadow:none;padding:0 0 env(safe-area-inset-bottom)}
@@ -234,12 +244,12 @@ kbd{font-size:.8125rem}
   .fy .tick{grid-row:1/4}.fy .d{grid-column:2;grid-row:1}.fy-jobs{grid-column:2;grid-row:2}.fy .what{grid-column:2/4;grid-row:3}.fy .btn{grid-column:3;grid-row:1/3}
   .sentlist>div{grid-template-columns:minmax(0,1fr);gap:.125rem}
 }
+/* phone: one header row, so the save state keeps its room beside a long region name */
 @media(max-width:639px){
-  .topbar:has(#job-save-status),.topbar:has(#job-save-status[data-save-state]){display:grid;grid-template-columns:auto minmax(0,1fr) auto;grid-template-areas:'brand brand controls' 'menu status status';min-height:0;padding:.25rem 1rem!important;column-gap:.375rem!important}
-  .topbar .region-menu{grid-area:menu;justify-self:start}
-  .topbar .region-menu .header-menu-items{left:0;right:auto}
-  .topbar #job-save-status{grid-area:status;justify-self:end;margin-left:0}
+  .topbar:has(#job-save-status),.topbar:has(#job-save-status[data-save-state]){padding:0 .75rem!important;gap:.25rem!important}
   .topbar .brand{margin:0}
-  .topbar .brand>span,.topbar .brand>b{display:inline}
+  .topbar [data-settings-slot]{gap:0}
+  .topbar #job-save-status{--save-status-font-size:.75rem;font-size:.75rem;line-height:1.25;margin-right:0}
+  .topbar .region-menu summary{max-width:6rem;font-size:.8125rem}
 }
 @media(prefers-reduced-motion:reduce){.now-card{transition:none}.now-card.leaving{transform:none}}
