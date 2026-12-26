@@ -249,8 +249,11 @@ kbd{font-size:.8125rem}
 @media(max-width:639px){
   .topbar:has(#job-save-status),.topbar:has(#job-save-status[data-save-state]){padding:0 .5rem!important;gap:.375rem!important}
   .topbar .brand{margin:0}
-  .topbar [data-settings-slot]{gap:0}
+  .topbar [data-settings-slot]{gap:.5rem}
   .topbar #job-save-status{--save-status-font-size:.75rem;font-size:.75rem;line-height:1.25;margin-right:0}
   .topbar .region-menu summary{max-width:6rem;font-size:.8125rem}
+}
+@media(max-width:359px){
+  .topbar .region-menu summary{max-width:4.5rem}
 }
 @media(prefers-reduced-motion:reduce){.now-card{transition:none}.now-card.leaving{transform:none}}
