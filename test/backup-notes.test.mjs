@@ -1,0 +1,43 @@
+// The backup keeps .txt note files that lie beside the PDF files, and still stops at a file type it does not know.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import vm from 'node:vm';
+
+const read = n => fs.readFileSync(new URL('../assets/' + n, import.meta.url), 'utf8');
+const base = {
+  'data/canada_jobs.json': '[]', 'data/apply-kits.json': '[]', 'data/apply-kit-progress.json': '[]',
+  'data/files/canada_1_resume.pdf': '%PDF-1.4 x', 'data/apply-kits/example/resume.pdf': '%PDF-1.4 y',
+};
+
+// the app's own backup code against a made-up repository that answers like the GitHub contents API
+async function backup(repo) {
+  const window = { HubSettingsContract: { complete: c => !!(c.owner && c.repo && c.token), SettingsError: class extends Error { constructor(code) { super(code); this.code = code; } } } };
+  const fetch = async url => {
+    const p = decodeURIComponent(new URL(url).pathname.split('/contents/')[1]), under = Object.keys(repo).filter(k => k.startsWith(p + '/'));
+    const ok = v => ({ ok: true, status: 200, json: async () => v });
+    if (p in repo) return ok({ type: 'file', content: Buffer.from(repo[p]).toString('base64'), sha: 'x', size: Buffer.byteLength(repo[p]) });
+    if (under.length) return ok([...new Set(under.map(k => p + '/' + k.slice(p.length + 1).split('/')[0]))].map(q => ({ path: q, type: q in repo ? 'file' : 'dir' })));
+    return { ok: false, status: 404, json: async () => ({}) };
+  };
+  const context = vm.createContext({
+    window, HubSettingsContract: window.HubSettingsContract, fetch, TextEncoder, TextDecoder, Uint8Array, crypto: globalThis.crypto, atob, btoa, URL,
+    PATHS: { applyProgress: 'data/apply-kit-progress.json' }, REGIONS: [{ id: 'canada' }],
+    ApplyKits: { path: 'data/apply-kits.json', validate() {}, validateProgress() {} }, SuiteSettingsHelpers: {},
+  });
+  vm.runInContext(read('settings-standard/backup.js'), context);
+  context.SuiteBackup = window.SuiteBackup;
+  vm.runInContext(read('job-backup.js'), context);
+  const made = await (await window.createJobBackup({ app: 'Job-Tracker', connection: () => ({ owner: 'o', repo: 'r', token: 't' }), language: () => 'en' })).backup();
+  return Array.from(made.files, f => f.path).sort();
+}
+
+test('a note file beside the PDF files is kept in the backup', async () => {
+  for (const note of ['data/files/NOTE.txt', 'data/apply-kits/example/NOTE.txt'])
+    assert.deepEqual(await backup({ ...base, [note]: 'old version' }), [...Object.keys(base), note].sort());
+});
+
+test('a file type the backup does not know still stops it', async () => {
+  for (const other of ['data/files/tool.exe', 'data/apply-kits/example/page.html'])
+    await assert.rejects(backup({ ...base, [other]: 'x' }));
+});

@@ -1,7 +1,7 @@
 /* Saved private data directory, including application kits and referenced PDF/HTML dependencies. */
 window.createJobBackup=async adapter=>{
  const C=HubSettingsContract,B=SuiteBackup,files=new Set(Object.values(PATHS).concat(ApplyKits.path,REGIONS.map(r=>'data/'+r.id+'_jobs.json')));
- const allowed=p=>B.pathOK(p)&&(files.has(p)||/^data\/[a-z0-9_-]+_jobs\.json$/.test(p)||/^data\/files\/[^/]+\.(pdf|html)$/.test(p)||/^data\/apply-kits\/[a-z0-9_-]+\/[a-zA-Z0-9_.-]+\.pdf$/.test(p));
+ const allowed=p=>B.pathOK(p)&&(files.has(p)||/^data\/[a-z0-9_-]+_jobs\.json$/.test(p)||/^data\/files\/[^/]+\.(pdf|html|txt)$/.test(p)||/^data\/apply-kits\/[a-z0-9_-]+\/[a-zA-Z0-9_.-]+\.(pdf|txt)$/.test(p));
  const directory=p=>p==='data/files'||p==='data/apply-kits'||/^data\/apply-kits\/[a-z0-9_-]+$/.test(p);
  const decode=file=>Uint8Array.from(atob(file.content),c=>c.charCodeAt(0));
  const object=v=>v&&typeof v==='object'&&!Array.isArray(v);
