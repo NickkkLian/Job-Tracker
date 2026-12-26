@@ -3,7 +3,7 @@
 <html lang="en" data-suite-scale="fluid">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="script-src 'self' 'sha256-3zLLbLXBlNx34slDVnv9zr94g8i+6uj1q9Pt67qLNQo=' 'sha256-NRpteoAVfVihvCEQ3QMf/H/h7qCficmenJ6kk2FRouA=' 'sha256-1lt1JlYF7m66Y0fdxs4BdOVS4Teb8gt1K9P5wWNJIJc=' 'sha256-3pSe9QeJAjRpVgNQcmbVdiAoX/Ea1tsPBBUZ62k/GQ4='">
+<meta http-equiv="Content-Security-Policy" content="script-src 'self' 'sha256-3zLLbLXBlNx34slDVnv9zr94g8i+6uj1q9Pt67qLNQo=' 'sha256-NRpteoAVfVihvCEQ3QMf/H/h7qCficmenJ6kk2FRouA=' 'sha256-1lt1JlYF7m66Y0fdxs4BdOVS4Teb8gt1K9P5wWNJIJc=' 'sha256-w1kCOWvoUx16/xFDshrp2pqdvXKwK+2aj9IPcGt2JF4='">
 <script>/*zoom-unit*/(function(){try{if(!window.matchMedia||!matchMedia("(hover: hover) and (pointer: fine)").matches)return;var r=document.documentElement;function s(){if(outerWidth>0)r.style.setProperty("--win-w",outerWidth+"px")}s();["resize","load","pageshow"].forEach(function(e){addEventListener(e,s)})}catch(e){}})();</script>
 <script src="assets/settings-standard/core.js"></script>
 <script src="assets/settings-standard/save-status.js"></script>
@@ -1934,9 +1934,10 @@ const unsaved = (pair, saved) => Boolean(pair) && !sameText(pair.mine, pair.base
 const stillTyped = (fields, savedOf) => Object.fromEntries(Object.entries(fields).filter(([k, p]) => unsaved(p, savedOf(k))));
 const typedSince = (pair, sent) => pair && !sameText(pair.mine, sent) ? { base: sent, mine: pair.mine } : null;
 async function settle(path, label, fields, savedOf) {
-  const moved = Object.keys(fields).filter((k) => !sameText(fields[k].base, savedOf(k)) && !sameText(fields[k].mine, savedOf(k)));
+  const changed = Object.keys(fields).filter((k) => !sameText(fields[k].mine, fields[k].base));
+  const moved = changed.filter((k) => !sameText(fields[k].base, savedOf(k)) && !sameText(fields[k].mine, savedOf(k)));
   const keep = moved.length ? await SafeMerge.ask(moved.map((k) => ({ path: [path, ...label ? [{ id: label, label }] : [], k], theirs: savedOf(k), ours: fields[k].mine })), T) : "mine";
-  return Object.fromEntries(Object.keys(fields).filter((k) => keep === "mine" || !moved.includes(k)).map((k) => [k, fields[k].mine]));
+  return Object.fromEntries(changed.filter((k) => keep === "mine" || !moved.includes(k)).map((k) => [k, fields[k].mine]));
 }
 window.addEventListener("beforeunload", (e) => {
   if (!DEMO && jobKept.size) {
@@ -4192,8 +4193,7 @@ function JobDetail({ region, job, resumeDb, formatting, glossary, library, jobs,
   act.current = updateJob;
   const save = async (fields) => {
     const sent = Object.fromEntries(Object.entries(fields).map(([k, p]) => [k, p.mine]));
-    const write = await settle(keyToPath(`${region}:jobs`), [job.company, job.role].filter(Boolean).join(" — "), fields, (k) => job[k]);
-    const patch = Object.fromEntries(Object.entries(write).filter(([k, v]) => !sameText(v, fields[k].base)));
+    const patch = await settle(keyToPath(`${region}:jobs`), [job.company, job.role].filter(Boolean).join(" — "), fields, (k) => job[k]);
     if (Object.keys(fields).length && !Object.keys(patch).length) {
       spent(sent);
       return { sent };

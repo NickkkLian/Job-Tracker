@@ -166,9 +166,10 @@ const typedSince=(pair,sent)=>pair&&!sameText(pair.mine,sent)?{base:sent,mine:pa
 // Before typing is written: where the saved value has moved on since he began, he is asked the question a save asks when
 // the file was changed elsewhere. Answers with what to write; a field where he keeps the saved version is left out.
 async function settle(path,label,fields,savedOf){
-  const moved=Object.keys(fields).filter(k=>!sameText(fields[k].base,savedOf(k))&&!sameText(fields[k].mine,savedOf(k)));
+  const changed=Object.keys(fields).filter(k=>!sameText(fields[k].mine,fields[k].base));   // typed back to what it was: no change
+  const moved=changed.filter(k=>!sameText(fields[k].base,savedOf(k))&&!sameText(fields[k].mine,savedOf(k)));
   const keep=moved.length?await SafeMerge.ask(moved.map(k=>({path:[path,...(label?[{id:label,label}]:[]),k],theirs:savedOf(k),ours:fields[k].mine})),T):'mine';
-  return Object.fromEntries(Object.keys(fields).filter(k=>keep==='mine'||!moved.includes(k)).map(k=>[k,fields[k].mine]));
+  return Object.fromEntries(changed.filter(k=>keep==='mine'||!moved.includes(k)).map(k=>[k,fields[k].mine]));
 }
 window.addEventListener('beforeunload',e=>{if(!DEMO&&jobKept.size){e.preventDefault();e.returnValue='';}});
 function initializeJobConnection(){
@@ -2573,8 +2574,7 @@ function JobDetail({ region, job, resumeDb, formatting, glossary, library, jobs,
   const act=useRef(updateJob);act.current=updateJob;   // the list as it is once a question has been answered
   const save=async fields=>{
     const sent=Object.fromEntries(Object.entries(fields).map(([k,p])=>[k,p.mine]));
-    const write=await settle(keyToPath(`${region}:jobs`),[job.company,job.role].filter(Boolean).join(' — '),fields,k=>job[k]);
-    const patch=Object.fromEntries(Object.entries(write).filter(([k,v])=>!sameText(v,fields[k].base)));
+    const patch=await settle(keyToPath(`${region}:jobs`),[job.company,job.role].filter(Boolean).join(' — '),fields,k=>job[k]);
     if(Object.keys(fields).length&&!Object.keys(patch).length){spent(sent);return {sent};}
     return await act.current(patch)?(spent(sent),{sent}):null;
   };

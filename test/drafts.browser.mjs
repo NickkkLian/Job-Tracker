@@ -116,6 +116,8 @@ try{
   await click(p,'#jt-notes');await saved(p,'#det-notes','theirs');await click(p,'.job-detail-sheet .back-link');
   if(!await p.eval("!!document.querySelector('li.job[data-job=a] .job-open')"))await click(p,'[data-scope=sent]');
   await record(p,'a');await click(p,'#jt-notes');assert.equal(await value(p,'#det-notes'),'theirs');assert.equal(await asks(p),false);
+  // typed and then put back: no change of his, so no question and the other device's note stays
+  await type(p,'#det-notes','x');await type(p,'#det-notes','theirs');
   await press(p,'Edit details');await type(p,'#ed-salaryRange','$60k');await press(p,'Save changes');
   await p.until(`__gh.json('${FILE}').find(j=>j.id==='a').salaryRange==='$60k'`,6000);
   assert.equal((await rec(p)).notes,'theirs');assert.equal(await p.eval("!!document.querySelector('[role=dialog] [data-choice]')"),false);
