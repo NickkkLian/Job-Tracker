@@ -14,7 +14,7 @@ function fixture(busy){const f=testPage(root,{seed:{'data/canada_jobs.json':make
 const b=await launch();
 // Saved, Sent, Not sent yet and Held back replaced the stage groups of the old list (2026-12-26 design)
 const scope=async(p,name)=>{await p.click(`[data-scope=${name}]`);await p.until(`document.querySelector('.application-list').dataset.scope===${JSON.stringify(name)}`);};
-const everyRow=async p=>{let shown=0,counted=0;for(const name of ['sent','wait','hold','saved']){await scope(p,name);counted+=await p.eval(`Number(document.querySelector('[data-scope=${name}] span').textContent)`);shown+=await p.eval("document.querySelectorAll('.application-list li.job').length");}return [shown,counted];};
+const everyRow=async p=>{let shown=0,counted=0;for(const name of ['sent','wait','hold','saved']){await scope(p,name);counted+=await p.eval(`Number(document.querySelector('[data-scope=${name}] span').textContent)`);for(let i=0;i<20&&await p.eval("!!document.querySelector('[data-more]')");i++){const n=await p.eval("document.querySelectorAll('.application-list li.job').length");await p.eval("[...document.querySelectorAll('[data-more]')].pop().click()");await p.until(`document.querySelectorAll('.application-list li.job').length>${n}`);}shown+=await p.eval("document.querySelectorAll('.application-list li.job').length");}return [shown,counted];};
 try {
  const f=fixture(true),p=await b.open(f.url+'?tab=tracker',{width:1440,height:900});
  await p.until("document.querySelectorAll('.job-open').length>0",15000);
