@@ -358,7 +358,7 @@ textarea.ghost-in{margin-top:0}
   .topbar #job-save-status{margin-right:.5rem;column-gap:.5rem}
   .topbar .region-menu{margin-right:.5rem}
 }
-@media(min-width:1200px){.topbar #job-save-status,.topbar #job-save-status *{white-space:nowrap}}
+@media(min-width:1200px){.topbar #job-save-status{max-width:none;flex:none}.topbar #job-save-status,.topbar #job-save-status *{white-space:nowrap}}
 @media(min-width:900px) and (max-width:1040px){
   .topbar .brand{margin-right:.5rem}
   .topbar .desktop-nav a{padding-inline:.5rem}
