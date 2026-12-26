@@ -9,9 +9,9 @@ and glossary are shared. Everything is kept in a **private GitHub repo you own**
 **Live demo:** https://nickkklian.github.io/Job-Tracker/?demo=1 (add `&tab=tracker` or `&tab=insights` for another view,
 `&region=usa` for another region) — sample data, nothing is saved. English by default, 中文 in the top bar.
 
-![Now: the one step that is yours, with the days left and the button that opens its kit](docs/screenshot-now.png)
+![Today: what needs you on the left, every sent application beside it, grouped by day](docs/screenshot-now.png)
 
-![Applications, grouped by where each one stands](docs/screenshot-tracker.png)
+![An application: what to say if they call, what was sent, and where it stands](docs/screenshot-tracker.png)
 
 ## Try it
 
@@ -62,21 +62,24 @@ under [Ghost check](#ghost-check-is-anyone-actually-hiring).
 
 ## What's in it
 
-The bar has Now, Applications, Apply kits, Insights and Alerts; **More** holds My profile, Resumes, Diagnosis and Ghost check
-(on a phone also Insights and Alerts). Applications, Insights and Alerts belong to the region you are in; the others are
-shared by every region.
+The bar has Today, Find jobs (Add job, Alerts, Ghost check), Papers (Apply kits, Resumes, My profile, Diagnosis) and
+Numbers. Today, Numbers and Alerts belong to the region you are in; the others are shared by every region.
 
 | View | What it does |
 |---|---|
-| **Now** | The one step that is yours, with the days left and the button that opens its kit; below it what is coming up, who you are talking to and what was sent |
+| **Today** | A blue sheet with only what needs you (someone answered, a hand-off step in a kit, a code or account a form waits for, what closes soonest), and beside it every record in four groups: **Sent** (by day, older weeks folded, a strip of sends per day), **Not sent yet**, **Held back** and **Saved** (by tier). Search looks through all four; filters and the batch tools sit under *Filters & tools*; every row has a Move to… menu. A record opens as a page: notes and the posting for a call, what was sent, details, files and prompt generators for a tailored resume, cover letter, interview prep and translation |
 | **Add job** | Paste a job description or upload one (`.txt/.md/.docx/.pdf`). An upload fills the empty fields — company, role, location, salary, deadline — from the text, heuristically; for pasted text, *Fill fields from the description* does the same. You check them before saving. Tier (T1–T4) and status are on the same form |
-| **Applications** | The region's jobs by where each one stands: Talking, Ready to send, Sent, No reply, Saved, Working and Closed, without the empty groups, with search and tier filters. Saved opens Tier 1 first and remembers folded tiers per region. Desktop cards have a keyboard-accessible Move to… menu; on a phone, use Status in the job details. Delete application is in details with confirmation. Opening a job also gives prompt generators for a tailored resume, cover letter, interview prep, networking plan and job-description analysis — copied into Claude.ai, no API key needed — translation prompts, and PDF slots that sync to the repo |
-| **Insights** | Where every application stands: a pipeline chart (or the same numbers as a table) whose parts add up to the whole, response and offer rates, upcoming deadlines and the companies you applied to most |
+| **Numbers** | Where every application stands: a pipeline chart (or the same numbers as a table) whose parts add up to the whole, response and offer rates, upcoming deadlines and the companies you applied to most |
 | **Alerts** | Optional, needs an Anthropic key: paste a LinkedIn job-alert email; Claude looks up each posting on the company's careers page and scores it against your profile, and the ones you tick go into the tracker. *Discover new jobs* has Claude run up to five web searches for postings from the last 24 hours that fit your profile and score them the same way. It searches the region picked at the top: each of the twelve regions names its own place and main cities in the search (Remote / Global asks for fully remote roles open to any country) |
 | **My profile** | A sectioned profile (upload files, or start from a skeleton and per-role skills blocks), a translation glossary, and formatting rules that go into every resume prompt |
 | **Diagnosis** | A six-step check before applying: stage → strengths → target profile → reality check against real postings → resume narrative → high-stakes decisions |
 | **Resumes** | A library of resume versions: preview, rename, download, delete, or use one as your profile |
 | **Ghost check** | One line per posting: the link, then what the posting says (company, title, posted date). Each line gets *probably not hiring*, *check first*, *not enough to tell* or *no warning signs found*, with the reasons and the evidence behind it. A link on its own comes back *not enough to tell*, because the page does not open links. No score, no AI, no account needed (below) |
+
+**Three optional fields** on a record decide its group, so a preparation tool can fill the page. The app reads them and
+never writes them: `prepared` (a date: the papers are ready, not sent), `need` (what only you can do: `account`,
+`signin`, `code`, `consent`, `check` or `ready`) and `hold` (a short text: why it waits). Once a record is marked sent
+they no longer count.
 
 **Apply kits** collects reviewed private application kits, resume downloads, exact-text
 copy controls, preparation actions and saved application/follow-up dates. Each kit
