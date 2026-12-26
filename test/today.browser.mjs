@@ -24,7 +24,7 @@ const settings={'pha-config':{owner:'o',repo:'fixture',token:'fictional-only'},'
 const browser=await launch();let passed=0,failed=0;
 async function scenario(name,fn){let p;try{
  const f=testPage(root,{seed:{[FILE]:jobs,'data/resumeSections.json':[],'data/library.json':[]},storage:settings});
- const html=path.join(f.dir,'index.html');fs.writeFileSync(html,fs.readFileSync(html,'utf8').replace('<head>','<head><meta name="settings-host" content="same-origin-v1"><meta name="settings-manager" content="/?app=Job-Tracker#keys-and-connections">'));
+ const html=path.join(f.dir,'index.html');fs.writeFileSync(html,fs.readFileSync(html,'utf8').replace('<head>','<head><meta name="settings-host" content="same-origin-v1"><meta name="settings-manager" content="/?app=Job-Tracker#keys-and-connections"><script>localStorage.clear()</script>'));
  p=await browser.open(f.url+'?tab=tracker',{width:1440,height:900});await p.until("document.querySelectorAll('.job-open').length>0",15000);
  await fn(p);assert.deepEqual(p.errors,[]);console.log('PASS '+name);passed++;
 }catch(e){console.log('FAIL '+name+': '+e.stack);failed++;}finally{await p?.close();}}

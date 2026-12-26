@@ -247,7 +247,7 @@ kbd{font-size:.8125rem}
 }
 /* phone: one header row, so the save state keeps its room beside a long region name */
 @media(max-width:639px){
-  .topbar:has(#job-save-status),.topbar:has(#job-save-status[data-save-state]){padding:0 .75rem!important;gap:.25rem!important}
+  .topbar:has(#job-save-status),.topbar:has(#job-save-status[data-save-state]){padding:0 .5rem!important;gap:.375rem!important}
   .topbar .brand{margin:0}
   .topbar [data-settings-slot]{gap:0}
   .topbar #job-save-status{--save-status-font-size:.75rem;font-size:.75rem;line-height:1.25;margin-right:0}
