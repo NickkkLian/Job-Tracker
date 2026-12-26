@@ -679,3 +679,5 @@ textarea.lined{width:100%;margin-top:var(--space-3)}
 .ghost-more ul{list-style:none;padding:0;margin:var(--space-1) 0 0;display:grid;gap:calc(2 * var(--suite-px, 1px))}
 .ghost-not-hiring .ghost-what,.ghost-not-hiring .ghost-url{color:var(--text-3)}
 .ghost-rules{margin:var(--space-2) 0 var(--space-3);padding-left:1.1rem;font-size:var(--text-sm);display:grid;gap:var(--space-1)}
+/* iPhone: Safari zooms the whole page into a text field under 16px and leaves it there. */
+@media (pointer:coarse){input:not([type=checkbox],[type=radio]),textarea{font-size:16px!important}}

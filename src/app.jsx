@@ -1643,7 +1643,7 @@ function ProfileTab({ sections, updateSections, formatting, setFormatting, gloss
                     <div className="sec-row">
                       {editingId === s.id ? (
                         <input className="sec-rename" aria-label={T('这一节的名字','Section name')} value={editName} onChange={e => setEditName(e.target.value)}
-                          onBlur={() => commitRename(s.id)} onKeyDown={e => { if (e.key === 'Enter') commitRename(s.id); if (e.key === 'Escape') setEditingId(null); }} autoFocus />
+                          onBlur={() => commitRename(s.id)} onKeyDown={e => { if (e.nativeEvent.isComposing || e.keyCode === 229) return; if (e.key === 'Enter') commitRename(s.id); if (e.key === 'Escape') setEditingId(null); }} autoFocus />
                       ) : (
                         <button type="button" className="sec-open" aria-expanded={open} onClick={() => setExpandedId(open ? null : s.id)}>
                           <Icon name="chevron" size={14} className={`chev${open ? ' open' : ''}`} /><span>{s.name}</span>
@@ -3457,7 +3457,7 @@ function DiagList({ items, onAdd, onRemove, onToggle, placeholder, checkable, la
         </li>
       ))}
       <li className="el-add">
-        <input type="text" aria-label={label} value={draft} onChange={e => setDraft(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') add(); }} placeholder={placeholder} />
+        <input type="text" aria-label={label} value={draft} onChange={e => setDraft(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing && e.keyCode !== 229) add(); }} placeholder={placeholder} />
         <Btn onClick={add} disabled={!draft.trim()}>{T('添加','Add')}</Btn>
       </li>
     </ul>

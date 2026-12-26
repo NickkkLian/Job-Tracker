@@ -3,7 +3,7 @@
 <html lang="en" data-suite-scale="fluid">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="script-src 'self' 'sha256-3zLLbLXBlNx34slDVnv9zr94g8i+6uj1q9Pt67qLNQo=' 'sha256-NRpteoAVfVihvCEQ3QMf/H/h7qCficmenJ6kk2FRouA=' 'sha256-1lt1JlYF7m66Y0fdxs4BdOVS4Teb8gt1K9P5wWNJIJc=' 'sha256-6+38Gg6GsEQ/AkMQriV9d7Jp62XzMqVAXnmZqGdOD6Y='">
+<meta http-equiv="Content-Security-Policy" content="script-src 'self' 'sha256-3zLLbLXBlNx34slDVnv9zr94g8i+6uj1q9Pt67qLNQo=' 'sha256-NRpteoAVfVihvCEQ3QMf/H/h7qCficmenJ6kk2FRouA=' 'sha256-1lt1JlYF7m66Y0fdxs4BdOVS4Teb8gt1K9P5wWNJIJc=' 'sha256-/KcYqFHeANDC2p4E2VzzOamt3S3UrbB1+uGHtTyAWko='">
 <script>/*zoom-unit*/(function(){try{if(!window.matchMedia||!matchMedia("(hover: hover) and (pointer: fine)").matches)return;var r=document.documentElement;function s(){if(outerWidth>0)r.style.setProperty("--win-w",outerWidth+"px")}s();["resize","load","pageshow"].forEach(function(e){addEventListener(e,s)})}catch(e){}})();</script>
 <script src="assets/settings-standard/core.js"></script>
 <script src="assets/settings-standard/save-status.js"></script>
@@ -3010,6 +3010,7 @@ function ProfileTab({ sections, updateSections, formatting, setFormatting, gloss
         onChange: (e) => setEditName(e.target.value),
         onBlur: () => commitRename(s.id),
         onKeyDown: (e) => {
+          if (e.nativeEvent.isComposing || e.keyCode === 229) return;
           if (e.key === "Enter") commitRename(s.id);
           if (e.key === "Escape") setEditingId(null);
         },
@@ -4487,7 +4488,7 @@ function DiagList({ items, onAdd, onRemove, onToggle, placeholder, checkable, la
   };
   const rmName = T("移除", "Remove");
   return /* @__PURE__ */ React.createElement("ul", { className: "edit-list" }, (items || []).map((it) => /* @__PURE__ */ React.createElement("li", { key: it.id, className: it.done ? "done" : void 0 }, checkable ? /* @__PURE__ */ React.createElement("label", { className: "el-text" }, /* @__PURE__ */ React.createElement("input", { type: "checkbox", checked: !!it.done, onChange: () => onToggle(it.id) }), /* @__PURE__ */ React.createElement("span", null, it.text)) : /* @__PURE__ */ React.createElement("span", { className: "el-text" }, it.text), /* @__PURE__ */ React.createElement("button", { type: "button", className: "btn btn-ghost btn-icon btn-quiet", "aria-label": `${rmName}: ${it.text}`, "data-tip": rmName, onClick: () => onRemove(it.id) }, /* @__PURE__ */ React.createElement(Icon, { name: "x" })))), /* @__PURE__ */ React.createElement("li", { className: "el-add" }, /* @__PURE__ */ React.createElement("input", { type: "text", "aria-label": label, value: draft, onChange: (e) => setDraft(e.target.value), onKeyDown: (e) => {
-    if (e.key === "Enter") add();
+    if (e.key === "Enter" && !e.nativeEvent.isComposing && e.keyCode !== 229) add();
   }, placeholder }), /* @__PURE__ */ React.createElement(Btn, { onClick: add, disabled: !draft.trim() }, T("添加", "Add"))));
 }
 function DiagnosisTab({ diagnosis, setDiagnosis }) {
