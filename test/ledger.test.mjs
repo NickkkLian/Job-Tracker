@@ -38,16 +38,33 @@ test('handoffs and manual steps use dated progress with the legacy checklist fal
  assert.equal(L.state(kit,{manualSteps:[{id:'mine',text:'Check'}]},null,now),'yours');
  assert.equal(K.hashId('#apply/a?step=robot'),'a');
 });
-test('linked rows are counted once while unlinked and other-region rows remain',()=>{
+test('linked rows are counted once, and a kit of another country is not in the list',()=>{
  const jobs=[{id:'one',status:'interested'},{id:'two',status:'applied',dateAdded:now.toISOString()}];
  const linked={...kit,jobRef:{region:'canada',id:'one'}};
  const rows=L.entries(jobs,[linked],[{id:'a',appliedAt:now.toISOString()}],'canada',now);
  assert.equal(rows.length,2);assert.equal(rows.filter(r=>r.state==='sent').length,2);
- assert.equal(L.entries(jobs,[linked],[],'usa',now).length,3);
+ assert.equal(L.entries(jobs,[linked],[],'usa',now).length,2);
  assert.equal(L.linkedStatus({outcome:'offer'}),'offered');
  assert.equal(L.linkedStatus({outcome:'interview'}),'interviewing');
  assert.equal(L.linkedStatus({outcome:'declined'}),'rejected');
  assert.equal(L.linkedStatus({},{appliedAt:now.toISOString()}),'interested');
+});
+// 2026-12-26: a sent kit linked to no record was listed in every country
+test('a kit with no country belongs to Canada and to no other country',()=>{
+ const sent=[{id:'a',appliedAt:now.toISOString()}],jobs=[{id:'one',status:'rejected'}];
+ assert.equal(L.countryOf(kit),'canada');assert.equal(L.countryOf({...kit,jobRef:{region:'japan',id:'x'}}),'japan');
+ for(const [region,kits] of [['canada',1],['china',0],['usa',0]]){
+  assert.equal(L.entries(jobs,[kit],sent,region,now).filter(r=>r.kit).length,kits,region);
+  assert.equal(L.sentKits(jobs,[kit],sent,region,now).length,kits,region);
+  assert.equal(L.applications(jobs,[kit],sent,region).length,1+kits,region);
+ }
+});
+test('an application withdrawn before it was sent is not counted as sent',()=>{
+ const linked={...kit,jobRef:{region:'canada',id:'one'}},jobs=[{id:'one',status:'interested'}];
+ const status=record=>L.applications(jobs,[linked],[{id:'a',...record}],'canada')[0].status;
+ assert.equal(status({outcome:'withdrawn'}),'interested');
+ assert.equal(status({outcome:'withdrawn',appliedAt:now.toISOString()}),'applied');
+ assert.equal(status({outcome:'declined'}),'rejected');
 });
 test('tracker moves keep linked progress coherent for every stored status',()=>{
  const original={id:'a',appliedAt:'2026-10-20T12:00:00Z',appliedDate:'2026-10-20',outcome:'interview',answers:{start:'Keep'},handoffDone:{submit:now.toISOString()},extra:'keep'};

@@ -3,7 +3,7 @@
 <html lang="en" data-suite-scale="fluid">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="script-src 'self' 'sha256-3zLLbLXBlNx34slDVnv9zr94g8i+6uj1q9Pt67qLNQo=' 'sha256-NRpteoAVfVihvCEQ3QMf/H/h7qCficmenJ6kk2FRouA=' 'sha256-1lt1JlYF7m66Y0fdxs4BdOVS4Teb8gt1K9P5wWNJIJc=' 'sha256-w1kCOWvoUx16/xFDshrp2pqdvXKwK+2aj9IPcGt2JF4='">
+<meta http-equiv="Content-Security-Policy" content="script-src 'self' 'sha256-3zLLbLXBlNx34slDVnv9zr94g8i+6uj1q9Pt67qLNQo=' 'sha256-NRpteoAVfVihvCEQ3QMf/H/h7qCficmenJ6kk2FRouA=' 'sha256-1lt1JlYF7m66Y0fdxs4BdOVS4Teb8gt1K9P5wWNJIJc=' 'sha256-e8DZ++ZGzjWd9ThLmBMcG0VabDtPebOWjD8RZJvJdv4='">
 <script>/*zoom-unit*/(function(){try{if(!window.matchMedia||!matchMedia("(hover: hover) and (pointer: fine)").matches)return;var r=document.documentElement;function s(){if(outerWidth>0)r.style.setProperty("--win-w",outerWidth+"px")}s();["resize","load","pageshow"].forEach(function(e){addEventListener(e,s)})}catch(e){}})();</script>
 <script src="assets/settings-standard/core.js"></script>
 <script src="assets/settings-standard/save-status.js"></script>
@@ -660,29 +660,31 @@ const Ledger = /* @__PURE__ */ (() => {
     if (kit && planned != null && planned >= 0 && planned <= READY_WINDOW_DAYS || deadline != null && deadline >= 0 && deadline <= DEADLINE_WINDOW_DAYS) return "ready";
     return "saved";
   }
-  function entries(jobs, kits, progress, region, now = /* @__PURE__ */ new Date()) {
+  const countryOf = (kit) => kit.jobRef?.region || "canada";
+  function entries(jobs, allKits, progress, region, now = /* @__PURE__ */ new Date()) {
+    const kits = allKits.filter((k) => countryOf(k) === region);
     const records = new Map(progress.map((r) => [r.id, r]));
-    const linked = new Set(kits.filter((k) => k.jobRef?.region === region).map((k) => String(k.jobRef.id)));
+    const linked = new Set(kits.filter((k) => k.jobRef).map((k) => String(k.jobRef.id)));
     return [
       ...kits.map((kit) => {
         const record = records.get(kit.id) || { id: kit.id };
-        const job = kit.jobRef?.region === region ? jobs.find((j) => String(j.id) === String(kit.jobRef.id)) : null;
-        return { id: `kit-${kit.id}`, kit, record, job, company: kit.company, role: kit.role, region: kit.jobRef?.region || region, state: state(kit, record, job, now), sentAt: record.appliedAt || (job ? job.appliedAt : record.appliedDate) || null };
+        const job = kit.jobRef ? jobs.find((j) => String(j.id) === String(kit.jobRef.id)) : null;
+        return { id: `kit-${kit.id}`, kit, record, job, company: kit.company, role: kit.role, region, state: state(kit, record, job, now), sentAt: record.appliedAt || (job ? job.appliedAt : record.appliedDate) || null };
       }),
       ...jobs.filter((j) => !linked.has(String(j.id))).map((job) => ({ id: `job-${job.id}`, job, company: job.company, role: job.role, region, state: state(null, {}, job, now), sentAt: job.appliedAt || null }))
     ];
   }
   function sentKits(jobs, kits, progress, region, now = /* @__PURE__ */ new Date()) {
-    return entries(jobs, kits, progress, region, now).filter((r) => r.kit && !r.job && (!r.kit.jobRef || r.kit.jobRef.region === region) && r.sentAt).map((r) => ({ ...r, job: { id: r.id, company: r.company, role: r.role, location: r.kit.location || "", status: linkedStatus(r.record) || "applied", appliedAt: r.sentAt } }));
+    return entries(jobs, kits, progress, region, now).filter((r) => r.kit && !r.job && r.sentAt).map((r) => ({ ...r, job: { id: r.id, company: r.company, role: r.role, location: r.kit.location || "", status: linkedStatus(r.record) || "applied", appliedAt: r.sentAt } }));
+  }
+  function counted(job, record = {}) {
+    const status = job.status || "interested", reached = status === "interested" && linkedStatus(record);
+    return reached ? { ...job, status: reached, appliedAt: record.appliedAt || job.appliedAt } : { ...job, status };
   }
   function applications(jobs, kits, progress, region) {
     const records = new Map(progress.map((r) => [r.id, r]));
     const linked = new Map(kits.filter((k) => k.jobRef?.region === region).map((k) => [String(k.jobRef.id), records.get(k.id)]));
-    return [...jobs.map((job) => {
-      const record = linked.get(String(job.id)), status = job.status || "interested";
-      if (!job.status && !record?.appliedAt) return { ...job, status };
-      return status === "interested" && record?.appliedAt ? { ...job, status: linkedStatus(record) || "applied", appliedAt: record.appliedAt } : job;
-    }), ...sentKits(jobs, kits, progress, region).map((r) => r.job)];
+    return [...jobs.map((job) => counted(job, linked.get(String(job.id)))), ...sentKits(jobs, kits, progress, region).map((r) => r.job)];
   }
   function linkedStatus(record, previous = {}) {
     if (record.outcome === "interview") return "interviewing";
@@ -718,7 +720,7 @@ const Ledger = /* @__PURE__ */ (() => {
     return next;
   }
   const isReply = (row) => row.record?.outcome ? ["declined", "interview", "offer"].includes(row.record.outcome) : ["talking", "offer", "working"].includes(row.state);
-  return { QUIET_AFTER_DAYS, READY_WINDOW_DAYS, DEADLINE_WINDOW_DAYS, age, inPeriod, steps, openSteps, state, entries, sentKits, applications, linkedStatus, jobStatusPatch, progressForStatus, isReply };
+  return { QUIET_AFTER_DAYS, READY_WINDOW_DAYS, DEADLINE_WINDOW_DAYS, age, inPeriod, steps, openSteps, state, entries, countryOf, counted, sentKits, applications, linkedStatus, jobStatusPatch, progressForStatus, isReply };
 })();
 async function saveLinkedFiles({ files, request, read, merge, ask, attempts = 4 }) {
   const repo = await request("");
@@ -760,7 +762,7 @@ const Book = /* @__PURE__ */ (() => {
     const d = new Date(v);
     return isNaN(d) ? "" : `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
   };
-  const group = (job, state) => !UNSENT.includes(state) && (job.status || state !== "closed") ? "sent" : text(job.hold) ? "hold" : job.prepared ? "wait" : "saved";
+  const group = (job, state) => !UNSENT.includes(state) && (state !== "closed" || job.status && job.status !== "interested") ? "sent" : text(job.hold) ? "hold" : job.prepared ? "wait" : "saved";
   const need = (job) => {
     const n = text(job.need);
     return !n ? "" : NEEDS.includes(n) ? n : "check";
@@ -1143,7 +1145,7 @@ function bookRows(jobs, region, desk) {
   const own = jobs.map((job) => {
     const kit = kits.get(String(job.id)), record = kit && records.get(kit.id) || {};
     const state = Ledger.state(kit, record, job);
-    const group = Book.group(job, state);
+    const group = Book.group(Ledger.counted(job, record), state);
     const stamp = record.appliedAt || job.appliedAt || "";
     return { job, kit, record, state, group, where: group === "sent" ? Book.where(state, record.outcome) : "", stamp, day: group === "sent" ? Book.dayOf(stamp) : "" };
   });
@@ -1159,6 +1161,7 @@ function bookRows(jobs, region, desk) {
     day: Book.dayOf(r.sentAt)
   }))];
 }
+const sentCount = (jobs, region, desk) => bookRows(jobs, region, desk).filter((r) => r.group === "sent").length;
 function waitingItems(rows, jobs, region, desk, today) {
   const entries = Ledger.entries(jobs, desk.kits, desk.progress, region);
   const answers = entries.filter((r) => ["talking", "offer"].includes(r.state)).map((r) => ({ key: `answer:${r.id}:${r.state}`, type: "answer", row: r }));
@@ -1335,7 +1338,8 @@ function TodayTab({ region, jobs, setJobs, desk, onOpen, go, resumeDb, formattin
     ...items.later.filter((i) => !hidden(i) && i.by && items.left(i.by) >= 0).map((i) => ({ key: i.key, day: i.by, company: i.ask.company, n: i.ask.jobs.length, open: () => onOpen(i.ask.jobs[0].id) })),
     ...items.entries.filter((r) => r.state === "ready" && !(r.job && Book.need(r.job) && r.job.prepared && !r.job.hold) && !r.job?.hold).map((r) => ({ key: r.id, day: Book.dayOf(r.kit?.deadline || r.job?.applicationDeadline || r.kit?.applyDate), company: r.company, open: () => openEntry(r) })).filter((x) => x.day && items.left(x.day) >= 0)
   ].sort((a, b) => (a.day || "9").localeCompare(b.day || "9")).slice(0, cards.length > 3 ? 3 : 5);
-  const sheet = /* @__PURE__ */ React.createElement("section", { className: "sheet", "aria-label": T("等你的事", "For you") }, /* @__PURE__ */ React.createElement("h1", { tabIndex: -1 }, !jobs.length && !desk.kits.length ? T("还没有申请", "Nothing here yet") : cards.length ? T(`现在有 ${cards.length} 件事等你`, `${cards.length} ${cards.length === 1 ? "needs" : "need"} you now`) : T("今天没有要你做的事", "Nothing needs you today")), /* @__PURE__ */ React.createElement(DeskError, { desk, openSettings }), !jobs.length && !desk.kits.length && /* @__PURE__ */ React.createElement("div", { className: "empty-account" }, /* @__PURE__ */ React.createElement("button", { type: "button", className: "btn first", onClick: () => go("addjob") }, T("添加职位", "Add job")), !DEMO && /* @__PURE__ */ React.createElement("a", { className: "btn ghost", href: "?demo=1" }, T("看看示例", "Try the demo"))), desk.loading ? /* @__PURE__ */ React.createElement(DeskSkeleton, null) : cards.slice(0, 3).map(card), !!next.length && /* @__PURE__ */ React.createElement("div", { className: "nextup" }, /* @__PURE__ */ React.createElement("h3", null, T("接下来截止", "Next to close")), next.map((x) => /* @__PURE__ */ React.createElement("button", { type: "button", className: "nx", key: x.key, onClick: x.open }, /* @__PURE__ */ React.createElement("span", null, shortDay(x.day)), /* @__PURE__ */ React.createElement("b", null, x.company, x.n > 1 && /* @__PURE__ */ React.createElement("small", null, " ", countOf(x.n, "个职位", "job"))), /* @__PURE__ */ React.createElement(Icon, { name: "chevron", size: 14 })))), total ? /* @__PURE__ */ React.createElement("a", { className: "allfor", href: "#foryou" }, T(`全部 ${total} 件等你的事`, `All ${total} that wait for you`), /* @__PURE__ */ React.createElement(Icon, { name: "chevron", size: 14 })) : /* @__PURE__ */ React.createElement("p", { className: "quiet-ok" }, T("有新回复或快截止的职位时，会出现在这里。", "New answers and closing dates show up here.")), /* @__PURE__ */ React.createElement(ShortcutsHelp, null));
+  const nothing = !jobs.length && !desk.kits.some((k) => Ledger.countryOf(k) === region);
+  const sheet = /* @__PURE__ */ React.createElement("section", { className: "sheet", "aria-label": T("等你的事", "For you") }, /* @__PURE__ */ React.createElement("h1", { tabIndex: -1 }, nothing ? T("还没有申请", "Nothing here yet") : cards.length ? T(`现在有 ${cards.length} 件事等你`, `${cards.length} ${cards.length === 1 ? "needs" : "need"} you now`) : T("今天没有要你做的事", "Nothing needs you today")), /* @__PURE__ */ React.createElement(DeskError, { desk, openSettings }), nothing && /* @__PURE__ */ React.createElement("div", { className: "empty-account" }, /* @__PURE__ */ React.createElement("button", { type: "button", className: "btn first", onClick: () => go("addjob") }, T("添加职位", "Add job")), !DEMO && /* @__PURE__ */ React.createElement("a", { className: "btn ghost", href: "?demo=1" }, T("看看示例", "Try the demo"))), desk.loading ? /* @__PURE__ */ React.createElement(DeskSkeleton, null) : cards.slice(0, 3).map(card), !!next.length && /* @__PURE__ */ React.createElement("div", { className: "nextup" }, /* @__PURE__ */ React.createElement("h3", null, T("接下来截止", "Next to close")), next.map((x) => /* @__PURE__ */ React.createElement("button", { type: "button", className: "nx", key: x.key, onClick: x.open }, /* @__PURE__ */ React.createElement("span", null, shortDay(x.day)), /* @__PURE__ */ React.createElement("b", null, x.company, x.n > 1 && /* @__PURE__ */ React.createElement("small", null, " ", countOf(x.n, "个职位", "job"))), /* @__PURE__ */ React.createElement(Icon, { name: "chevron", size: 14 })))), total ? /* @__PURE__ */ React.createElement("a", { className: "allfor", href: "#foryou" }, T(`全部 ${total} 件等你的事`, `All ${total} that wait for you`), /* @__PURE__ */ React.createElement(Icon, { name: "chevron", size: 14 })) : /* @__PURE__ */ React.createElement("p", { className: "quiet-ok" }, T("有新回复或快截止的职位时，会出现在这里。", "New answers and closing dates show up here.")), /* @__PURE__ */ React.createElement(ShortcutsHelp, null));
   const toast = undo && /* @__PURE__ */ React.createElement("div", { className: "desk-undo", role: "status" }, undo.kit ? T("步骤已完成", "Step finished") : T("已收起", "Hidden on this device"), /* @__PURE__ */ React.createElement("button", { type: "button", className: "btn", onClick: takeBack }, T("撤销", "Undo")));
   if (forYou) {
     const groups = [
@@ -1729,9 +1733,9 @@ function ApplyTab({ openSettings, desk, go }) {
   if (desk.loading) return /* @__PURE__ */ React.createElement(DeskSkeleton, null);
   if (kit) return /* @__PURE__ */ React.createElement(KitPage, { key: kit.id, kit, record: desk.progress.find((r) => r.id === kit.id) || { id: kit.id }, desk, go });
   const groups = ["yours", "ready", "saved", "sent", "talking", "offer", "quiet", "working", "closed"];
-  const records = new Map(desk.progress.map((r) => [r.id, r]));
-  return /* @__PURE__ */ React.createElement("div", { className: "apply-list-view" }, /* @__PURE__ */ React.createElement(PageHead, { title: T("投递材料包", "Apply kits") }), /* @__PURE__ */ React.createElement(DeskError, { desk, openSettings }), selected && !kit && /* @__PURE__ */ React.createElement("p", { className: "field-err", role: "alert" }, T("这个链接没有对应的申请。", "This link has no matching application.")), !desk.kits.length && !desk.error && /* @__PURE__ */ React.createElement("section", { className: "card" }, /* @__PURE__ */ React.createElement("h2", null, T("还没有申请材料包", "No application kits yet")), /* @__PURE__ */ React.createElement("p", null, T("审核后的材料包上传到你的私有仓库后，就能在这里使用。", "Upload reviewed kits to your private repository to use them here."))), /* @__PURE__ */ React.createElement("div", { className: "kit-groups" }, groups.map((state) => {
-    const kits = desk.kits.filter((k) => Ledger.state(k, records.get(k.id)) === state);
+  const records = new Map(desk.progress.map((r) => [r.id, r])), mine = desk.kits.filter((k) => Ledger.countryOf(k) === regionNow);
+  return /* @__PURE__ */ React.createElement("div", { className: "apply-list-view" }, /* @__PURE__ */ React.createElement(PageHead, { title: T("投递材料包", "Apply kits") }), /* @__PURE__ */ React.createElement(DeskError, { desk, openSettings }), selected && !kit && /* @__PURE__ */ React.createElement("p", { className: "field-err", role: "alert" }, T("这个链接没有对应的申请。", "This link has no matching application.")), !mine.length && !desk.error && /* @__PURE__ */ React.createElement("section", { className: "card" }, /* @__PURE__ */ React.createElement("h2", null, T("还没有申请材料包", "No application kits yet")), /* @__PURE__ */ React.createElement("p", null, T("审核后的材料包上传到你的私有仓库后，就能在这里使用。", "Upload reviewed kits to your private repository to use them here."))), /* @__PURE__ */ React.createElement("div", { className: "kit-groups" }, groups.map((state) => {
+    const kits = mine.filter((k) => Ledger.state(k, records.get(k.id)) === state);
     return !!kits.length && /* @__PURE__ */ React.createElement("section", { className: `kit-group kit-span-${Math.min(3, kits.length)}`, key: state, "data-kit-group": state }, /* @__PURE__ */ React.createElement("div", { className: "section-line" }, /* @__PURE__ */ React.createElement(GroupStamp, { group: state }), /* @__PURE__ */ React.createElement("h2", null, stateName(state)), /* @__PURE__ */ React.createElement("span", null, kits.length)), /* @__PURE__ */ React.createElement("ul", null, kits.map((k) => {
       const record = records.get(k.id) || {}, copies = new Map(kitCopySessions.get(k.id) || []), copiedCount = k.answers.filter((a) => copies.get(`answer-${k.id}-${a.id}`) === kitAnswerText(a, record)).length;
       return /* @__PURE__ */ React.createElement("li", { className: "kit-list-row", key: k.id, "data-entry": "row" }, /* @__PURE__ */ React.createElement("a", { href: kitHref(k) }, /* @__PURE__ */ React.createElement("b", null, k.role), /* @__PURE__ */ React.createElement("span", null, k.company, record.outcome ? ` · ${kitOutcomeLabel(record.outcome)} ${record.outcomeDate ? ledgerDate(record.outcomeDate) : ""}` : k.deadline ? ` · ${ledgerDate(k.deadline)}` : "", !record.outcome && record.appliedAt ? ` · ${T(`${ledgerDate(record.appliedDate || record.appliedAt)} 投递`, `Sent ${ledgerDate(record.appliedDate || record.appliedAt)}`)}` : "", copiedCount > 0 && ` · ${T(`已复制 ${copiedCount} 项`, `${copiedCount} copied`)}`), state === "yours" && Ledger.openSteps(k, record)[0] && /* @__PURE__ */ React.createElement("span", { className: "kit-step" }, /* @__PURE__ */ React.createElement("mark", null, kitLabel(Ledger.openSteps(k, record)[0].text))), !record.appliedAt && state !== "closed" && /* @__PURE__ */ React.createElement("span", { className: "kit-holds" }, T(`${k.answers.length} 项表格答案`, `${k.answers.length} form answers`), k.coverLetter ? T(" · 求职信", " · cover letter") : "", T(" · 简历", " · resume"))));
@@ -4723,12 +4727,10 @@ function PipelineChart({ p, titleId, eqId }) {
 function InsightsTab({ jobs, regionName, onWorking, onAdd, desk }) {
   const [view, setView] = useState("chart");
   const monthRows = Ledger.entries(jobs, desk.kits, desk.progress, regionNow);
-  const monthSent = monthRows.filter((r) => (!r.kit?.jobRef || r.kit.jobRef.region === regionNow) && Ledger.inPeriod(r.sentAt, "month")).length;
+  const monthSent = monthRows.filter((r) => Ledger.inPeriod(r.sentAt, "month")).length;
   const tracked = Ledger.applications(jobs, desk.kits, desk.progress, regionNow);
   const monthReplies = monthRows.filter((r) => Ledger.isReply(r) && Ledger.inPeriod(r.record?.outcomeDate || r.job?.outcomeDate || r.job?.statusChangedAt, "month")).length;
-  const monthPrepared = desk.kits.filter((k) => {
-    return Ledger.inPeriod(k.preparedAt || k.handoff?.updatedAt, "month");
-  }).length;
+  const monthPrepared = desk.kits.filter((k) => Ledger.countryOf(k) === regionNow && Ledger.inPeriod(k.preparedAt || k.handoff?.updatedAt, "month")).length;
   const stats = useMemo(() => {
     const total = tracked.length;
     const applied = tracked.filter((j) => j.status !== "interested").length;
@@ -4935,8 +4937,8 @@ function RegionApp({ region, tab, go, openJobId, setOpenJobId, trackerStatus, fo
     };
   }, [region, attempt]);
   useEffect(() => {
-    onCount(loading ? null : jobs.length);
-  }, [loading, jobs.length]);
+    onCount(loading || desk.loading ? null : sentCount(jobs, region, desk));
+  }, [loading, jobs, region, desk.loading, desk.kits, desk.progress]);
   const jobsNow = useRef(jobs);
   jobsNow.current = jobs;
   useEffect(() => holdFile(`${region}:jobs`, () => jobsNow.current, setJobs), [region]);
@@ -5086,7 +5088,7 @@ function App() {
   const [connGen, setConnGen] = useState(0);
   const [sharedLoading, setSharedLoading] = useState(false);
   const desk = useApplyDesk(connGen + sharedTry);
-  const [regionCounts, setRegionCounts] = useState(() => DEMO ? Object.fromEntries(REGIONS.map((r) => [r.id, sampleJobs(r.id).length])) : {});
+  const [regionCounts, setRegionCounts] = useState(() => DEMO ? Object.fromEntries(REGIONS.map((r) => [r.id, sentCount(sampleJobs(r.id), r.id, desk)])) : {});
   const [demoNotice, setDemoNotice] = useState(() => {
     try {
       return !localStorage.getItem("jobapp:demo-notice-dismissed");
@@ -5112,7 +5114,7 @@ function App() {
       try {
         const file = await ghFetchFile(keyToPath(`${r.id}:jobs`));
         const rows = file ? JSON.parse(file.text) : [];
-        return [r.id, Array.isArray(rows) ? rows.length : null];
+        return [r.id, Array.isArray(rows) && !desk.loading ? sentCount(rows, r.id, desk) : null];
       } catch {
         return [r.id, null];
       }

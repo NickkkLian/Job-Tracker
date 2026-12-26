@@ -28,13 +28,16 @@ function bookRows(jobs, region, desk) {
   const own = jobs.map(job => {
     const kit = kits.get(String(job.id)), record = kit && records.get(kit.id) || {};
     const state = Ledger.state(kit, record, job);
-    const group = Book.group(job, state);
+    const group = Book.group(Ledger.counted(job, record), state);
     const stamp = record.appliedAt || job.appliedAt || '';
     return {job, kit, record, state, group, where: group === 'sent' ? Book.where(state, record.outcome) : '', stamp, day: group === 'sent' ? Book.dayOf(stamp) : ''};
   });
   return [...own, ...Ledger.sentKits(jobs, desk.kits, desk.progress, region).map(r => ({job: r.job, kit: r.kit, record: r.record, kitOnly: true,
     state: r.state, group: 'sent', where: Book.where(r.state, r.record.outcome), stamp: r.sentAt, day: Book.dayOf(r.sentAt)}))];
 }
+
+// The one number of a country: what Today calls Sent, also beside its name in the header's menu
+const sentCount = (jobs, region, desk) => bookRows(jobs, region, desk).filter(r => r.group === 'sent').length;
 
 // What waits for the person, for the sheet and for the page that lists all of it
 function waitingItems(rows, jobs, region, desk, today) {
@@ -142,10 +145,11 @@ function TodayTab({region, jobs, setJobs, desk, onOpen, go, resumeDb, formatting
     ...items.entries.filter(r => r.state === 'ready' && !(r.job && Book.need(r.job) && r.job.prepared && !r.job.hold) && !r.job?.hold).map(r => ({key:r.id, day:Book.dayOf(r.kit?.deadline || r.job?.applicationDeadline || r.kit?.applyDate), company:r.company, open:() => openEntry(r)})).filter(x => x.day && items.left(x.day) >= 0),
   ].sort((a, b) => (a.day || '9').localeCompare(b.day || '9')).slice(0, cards.length > 3 ? 3 : 5);
 
+  const nothing = !jobs.length && !desk.kits.some(k => Ledger.countryOf(k) === region);
   const sheet = <section className="sheet" aria-label={T('等你的事','For you')}>
-    <h1 tabIndex={-1}>{!jobs.length && !desk.kits.length ? T('还没有申请','Nothing here yet') : cards.length ? T(`现在有 ${cards.length} 件事等你`, `${cards.length} ${cards.length === 1 ? 'needs' : 'need'} you now`) : T('今天没有要你做的事','Nothing needs you today')}</h1>
+    <h1 tabIndex={-1}>{nothing ? T('还没有申请','Nothing here yet') : cards.length ? T(`现在有 ${cards.length} 件事等你`, `${cards.length} ${cards.length === 1 ? 'needs' : 'need'} you now`) : T('今天没有要你做的事','Nothing needs you today')}</h1>
     <DeskError desk={desk} openSettings={openSettings}/>
-    {!jobs.length && !desk.kits.length && <div className="empty-account"><button type="button" className="btn first" onClick={() => go('addjob')}>{T('添加职位','Add job')}</button>{!DEMO && <a className="btn ghost" href="?demo=1">{T('看看示例','Try the demo')}</a>}</div>}
+    {nothing && <div className="empty-account"><button type="button" className="btn first" onClick={() => go('addjob')}>{T('添加职位','Add job')}</button>{!DEMO && <a className="btn ghost" href="?demo=1">{T('看看示例','Try the demo')}</a>}</div>}
     {desk.loading ? <DeskSkeleton/> : cards.slice(0, 3).map(card)}
     {!!next.length && <div className="nextup"><h3>{T('接下来截止','Next to close')}</h3>{next.map(x => <button type="button" className="nx" key={x.key} onClick={x.open}><span>{shortDay(x.day)}</span><b>{x.company}{x.n > 1 && <small> {countOf(x.n, '个职位', 'job')}</small>}</b><Icon name="chevron" size={14}/></button>)}</div>}
     {total ? <a className="allfor" href="#foryou">{T(`全部 ${total} 件等你的事`, `All ${total} that wait for you`)}<Icon name="chevron" size={14}/></a>

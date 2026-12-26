@@ -3234,10 +3234,10 @@ function InsightsTab({ jobs, regionName, onWorking, onAdd, desk }) {
   const [view, setView] = useState('chart');
   const monthRows=Ledger.entries(jobs,desk.kits,desk.progress,regionNow);
   // the same applications as Today's "Sent": the records, and the sent kits that have no record (nothing is written)
-  const monthSent=monthRows.filter(r=>(!r.kit?.jobRef||r.kit.jobRef.region===regionNow)&&Ledger.inPeriod(r.sentAt,'month')).length;
+  const monthSent=monthRows.filter(r=>Ledger.inPeriod(r.sentAt,'month')).length;
   const tracked = Ledger.applications(jobs,desk.kits,desk.progress,regionNow);
   const monthReplies=monthRows.filter(r=>Ledger.isReply(r)&&Ledger.inPeriod(r.record?.outcomeDate||r.job?.outcomeDate||r.job?.statusChangedAt,'month')).length;
-  const monthPrepared=desk.kits.filter(k=>{return Ledger.inPeriod(k.preparedAt||k.handoff?.updatedAt,'month');}).length;
+  const monthPrepared=desk.kits.filter(k=>Ledger.countryOf(k)===regionNow&&Ledger.inPeriod(k.preparedAt||k.handoff?.updatedAt,'month')).length;
   const stats = useMemo(() => {
     const total  = tracked.length;
     const applied = tracked.filter(j => j.status !== 'interested').length;
@@ -3579,7 +3579,7 @@ function RegionApp({ region, tab, go, openJobId, setOpenJobId, trackerStatus, fo
     });})();
     return () => { cancelled=true; };
   }, [region, attempt]);
-  useEffect(() => { onCount(loading ? null : jobs.length); }, [loading, jobs.length]);
+  useEffect(() => { onCount(loading || desk.loading ? null : sentCount(jobs, region, desk)); }, [loading, jobs, region, desk.loading, desk.kits, desk.progress]);
   // after a save of this region's applications merges, the list becomes the merge result (holdFile)
   const jobsNow = useRef(jobs); jobsNow.current = jobs;
   useEffect(() => holdFile(`${region}:jobs`, () => jobsNow.current, setJobs), [region]);
@@ -3786,13 +3786,13 @@ function App() {
   // that window used to write back (fixed 2026-09-23). The error stays until a new read has worked.
   const [sharedLoading, setSharedLoading] = useState(false);
   const desk=useApplyDesk(connGen+sharedTry);
-  const [regionCounts,setRegionCounts]=useState(()=>DEMO?Object.fromEntries(REGIONS.map(r=>[r.id,sampleJobs(r.id).length])):{});
+  const [regionCounts,setRegionCounts]=useState(()=>DEMO?Object.fromEntries(REGIONS.map(r=>[r.id,sentCount(sampleJobs(r.id),r.id,desk)])):{});
   const [demoNotice,setDemoNotice]=useState(()=>{try{return !localStorage.getItem('jobapp:demo-notice-dismissed');}catch{return true;}});
   useEffect(()=>{if(jobCount!=null)setRegionCounts(old=>({...old,[region]:jobCount}));},[region,jobCount]);
   useEffect(()=>{const open=e=>{setRegionState(e.detail.region);go('tracker',{openJobId:e.detail.id});};window.addEventListener('jobapp:openlinked',open);return()=>window.removeEventListener('jobapp:openlinked',open);},[tab]);
   const readRegionCounts=async()=>{
     if(DEMO||!ghConfigured())return;
-    const counts=await Promise.all(REGIONS.map(async r=>{if(r.id===region)return [r.id,jobCount];try{const file=await ghFetchFile(keyToPath(`${r.id}:jobs`));const rows=file?JSON.parse(file.text):[];return [r.id,Array.isArray(rows)?rows.length:null];}catch{return [r.id,null];}}));
+    const counts=await Promise.all(REGIONS.map(async r=>{if(r.id===region)return [r.id,jobCount];try{const file=await ghFetchFile(keyToPath(`${r.id}:jobs`));const rows=file?JSON.parse(file.text):[];return [r.id,Array.isArray(rows)&&!desk.loading?sentCount(rows,r.id,desk):null];}catch{return [r.id,null];}}));
     setRegionCounts(Object.fromEntries(counts));
   };
 

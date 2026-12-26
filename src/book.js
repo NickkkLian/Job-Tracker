@@ -18,8 +18,8 @@ const Book = (() => {
     return isNaN(d) ? '' : `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
   };
   // state is Ledger.state of the record (with its kit when one is linked)
-  // a record with no status at all was never marked sent: it reads as closed for that reason only, and stays unsent
-  const group = (job, state) => !UNSENT.includes(state) && (job.status || state !== 'closed') ? 'sent' : text(job.hold) ? 'hold' : job.prepared ? 'wait' : 'saved';
+  // closed says sent only for a record that was sent: one with no status, or withdrawn while still interested, never was
+  const group = (job, state) => !UNSENT.includes(state) && (state !== 'closed' || job.status && job.status !== 'interested') ? 'sent' : text(job.hold) ? 'hold' : job.prepared ? 'wait' : 'saved';
   const need = job => { const n = text(job.need); return !n ? '' : NEEDS.includes(n) ? n : 'check'; };
   // where a sent record stands
   const where = (state, outcome) => outcome === 'withdrawn' ? 'withdrawn' : ({talking: 'talking', offer: 'offer', working: 'working', quiet: 'quiet', closed: 'closed'})[state] || 'sent';

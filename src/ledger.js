@@ -32,14 +32,17 @@ const Ledger = (() => {
     if (kit && planned != null && planned >= 0 && planned <= READY_WINDOW_DAYS || deadline != null && deadline >= 0 && deadline <= DEADLINE_WINDOW_DAYS) return 'ready';
     return 'saved';
   }
-  function entries(jobs, kits, progress, region, now = new Date()) {
+  // Every kit belongs to one country. A kit linked to no record carries none: Canada, the country kits are made for.
+  const countryOf = kit => kit.jobRef?.region || 'canada';
+  function entries(jobs, allKits, progress, region, now = new Date()) {
+    const kits = allKits.filter(k => countryOf(k) === region);
     const records = new Map(progress.map(r => [r.id,r]));
-    const linked = new Set(kits.filter(k => k.jobRef?.region === region).map(k => String(k.jobRef.id)));
+    const linked = new Set(kits.filter(k => k.jobRef).map(k => String(k.jobRef.id)));
     return [
       ...kits.map(kit => {
         const record = records.get(kit.id) || {id:kit.id};
-        const job = kit.jobRef?.region === region ? jobs.find(j => String(j.id) === String(kit.jobRef.id)) : null;
-        return {id:`kit-${kit.id}`,kit,record,job,company:kit.company,role:kit.role,region:kit.jobRef?.region || region,state:state(kit,record,job,now),sentAt:record.appliedAt || (job ? job.appliedAt : record.appliedDate) || null};
+        const job = kit.jobRef ? jobs.find(j => String(j.id) === String(kit.jobRef.id)) : null;
+        return {id:`kit-${kit.id}`,kit,record,job,company:kit.company,role:kit.role,region,state:state(kit,record,job,now),sentAt:record.appliedAt || (job ? job.appliedAt : record.appliedDate) || null};
       }),
       ...jobs.filter(j => !linked.has(String(j.id))).map(job => ({id:`job-${job.id}`,job,company:job.company,role:job.role,region,state:state(null,{},job,now),sentAt:job.appliedAt || null})),
     ];
@@ -48,19 +51,20 @@ const Ledger = (() => {
   // page counts them, each shaped like a record; no record is made of them and nothing is written.
   function sentKits(jobs, kits, progress, region, now = new Date()) {
     return entries(jobs, kits, progress, region, now)
-      .filter(r => r.kit && !r.job && (!r.kit.jobRef || r.kit.jobRef.region === region) && r.sentAt)
+      .filter(r => r.kit && !r.job && r.sentAt)
       .map(r => ({...r, job:{id:r.id,company:r.company,role:r.role,location:r.kit.location || '',status:linkedStatus(r.record) || 'applied',appliedAt:r.sentAt}}));
   }
-  // Every application as the numbers page counts it: the records, then the sent kits with no record. A record still
-  // saved as interested whose linked kit is marked sent counts as sent here, as it does on Today.
+  // A record as Today and the numbers page both count it: still saved as interested, it takes the status its linked kit
+  // has reached. A kit withdrawn before it was sent has reached none, so that record stays unsent.
+  function counted(job, record = {}) {
+    const status = job.status || 'interested', reached = status === 'interested' && linkedStatus(record);
+    return reached ? {...job, status:reached, appliedAt:record.appliedAt || job.appliedAt} : {...job, status};
+  }
+  // Every application as the numbers page counts it: the records, then the sent kits with no record.
   function applications(jobs, kits, progress, region) {
     const records = new Map(progress.map(r => [r.id,r]));
     const linked = new Map(kits.filter(k => k.jobRef?.region === region).map(k => [String(k.jobRef.id), records.get(k.id)]));
-    return [...jobs.map(job => {
-      const record = linked.get(String(job.id)), status = job.status || 'interested';
-      if (!job.status && !record?.appliedAt) return {...job, status};   // no status: never marked sent, as on Today
-      return status === 'interested' && record?.appliedAt ? {...job, status:linkedStatus(record) || 'applied', appliedAt:record.appliedAt} : job;
-    }), ...sentKits(jobs, kits, progress, region).map(r => r.job)];
+    return [...jobs.map(job => counted(job, linked.get(String(job.id)))), ...sentKits(jobs, kits, progress, region).map(r => r.job)];
   }
   function linkedStatus(record, previous = {}) {
     if (record.outcome === 'interview') return 'interviewing';
@@ -95,7 +99,7 @@ const Ledger = (() => {
     return next;
   }
   const isReply = row => row.record?.outcome ? ['declined','interview','offer'].includes(row.record.outcome) : ['talking','offer','working'].includes(row.state);
-  return {QUIET_AFTER_DAYS,READY_WINDOW_DAYS,DEADLINE_WINDOW_DAYS,age,inPeriod,steps,openSteps,state,entries,sentKits,applications,linkedStatus,jobStatusPatch,progressForStatus,isReply};
+  return {QUIET_AFTER_DAYS,READY_WINDOW_DAYS,DEADLINE_WINDOW_DAYS,age,inPeriod,steps,openSteps,state,entries,countryOf,counted,sentKits,applications,linkedStatus,jobStatusPatch,progressForStatus,isReply};
 })();
 
 // Publish both files through one non-forced Git ref update. A competing writer triggers a fresh merge.

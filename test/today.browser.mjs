@@ -114,5 +114,24 @@ try{
   assert.match(await p.eval("document.querySelector('#pipe-eq').textContent"),/^264 applications =/);
   assert.equal(await writes(p),0);
  },{'data/apply-kits.json':kits,'data/apply-kit-progress.json':progress});
+ // 2026-12-26: a sent kit with no record was listed in every country, and the menu counted saved jobs where the page counts sent ones
+ await scenario('each country lists its own applications, and the menu, Today and Numbers say the same number',async p=>{
+  const menu=()=>p.eval("Object.fromEntries([...document.querySelectorAll('.region-menu [role=menuitem]')].map(b=>[b.firstChild.textContent,b.querySelector('span').textContent]))");
+  const pick=async name=>{await p.click('.region-menu summary');await p.until("!document.querySelector('.region-menu').textContent.includes('…')",8000);
+   const shown=await menu();await p.eval(`[...document.querySelectorAll('.region-menu [role=menuitem]')].find(b=>b.firstChild.textContent===${JSON.stringify(name)}).click()`);return shown;};
+  await p.until("document.querySelector('li.job[data-job=kit-waiting]')",8000);
+  // 'odd' waits: its linked kit was withdrawn before anything was sent
+  assert.deepEqual([await count(p,'sent'),await count(p,'wait')],[264,3]);
+  const shown=await pick('Mainland China');
+  assert.deepEqual([shown.Canada,shown['Mainland China'],shown.Australia,shown.Japan],['264','2','1','0']);
+  await p.until("document.querySelector('li.job[data-job=cn1]')",8000);
+  assert.deepEqual([...await ids(p)].sort(),['cn1','cn2']);
+  assert.deepEqual([await count(p,'sent'),await count(p,'saved')],[2,1]);
+  await p.eval("[...document.querySelectorAll('a[href]')].find(a=>a.getAttribute('href')==='?tab=insights').click()");
+  await p.until("document.querySelector('#pipe-eq')");
+  assert.match(await p.eval("document.querySelector('#pipe-eq').textContent"),/^2 applications =/);
+  assert.equal(await writes(p),0);
+ },{'data/apply-kits.json':[...kits,kit('gone',{region:'canada',id:'odd'})],'data/apply-kit-progress.json':[...progress,{id:'gone',outcome:'withdrawn',outcomeDate:day(3),outcomeNote:''}],'data/china_jobs.json':[
+  {id:'cn1',company:'Example Bank',role:'Analyst',status:'rejected',dateAdded:at(9)},{id:'cn2',company:'Example Soft',role:'Tester',status:'offered',dateAdded:at(8)},{id:'cn3',company:'Example Shop',role:'Clerk',status:'interested',dateAdded:at(7)}]});
 }finally{await browser.close();}
 console.log(`Today browser: ${passed} passed; ${failed} failed.`);process.exitCode=failed?1:0;

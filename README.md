@@ -63,7 +63,7 @@ under [Ghost check](#ghost-check-is-anyone-actually-hiring).
 ## What's in it
 
 The bar has Today, Find jobs (Add job, Alerts, Ghost check), Papers (Apply kits, Resumes, My profile, Diagnosis) and
-Numbers. Today, Numbers and Alerts belong to the region you are in; the others are shared by every region.
+Numbers. Today, Numbers, Alerts and the apply kits belong to the region you are in; the others are shared by every region. The number beside a region's name is what Today calls Sent. A kit linked to no record counts for Canada.
 
 | View | What it does |
 |---|---|
