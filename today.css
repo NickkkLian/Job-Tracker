@@ -98,7 +98,8 @@ kbd{font-size:.8125rem}
 .chips .chip{display:inline-flex;align-items:center;gap:.375rem;background:var(--surface-hover);border:0;border-radius:1rem;min-height:2rem;padding:0 .75rem;font-size:.875rem;cursor:pointer;color:var(--text)}
 .applications-meta{color:var(--text-2);margin:0 0 .5rem}
 .pipeline.application-list{display:block}
-.application-list .grp{margin:0 0 2rem}
+.application-list .grp{margin:0 0 2rem;scroll-margin-top:calc(var(--header-height,4.5rem) + 4rem)}   /* a jump lands below the header and the search row */
+.application-list .job-open{scroll-margin-top:calc(var(--header-height,4.5rem) + 7rem);scroll-margin-bottom:5rem}   /* and a focused row is never under them */
 .application-list .gh{display:flex;align-items:baseline;gap:.75rem;width:100%;padding:.5rem 0;border:0;border-bottom:1px solid var(--border-input);border-radius:0;background:var(--bg);color:var(--text);text-align:left;cursor:pointer;list-style:none;position:sticky;top:calc(var(--header-height,4.5rem) + 4rem);z-index:10;flex-wrap:wrap}
 .application-list summary.gh::-webkit-details-marker{display:none}
 .application-list .gh h2{font-size:1rem;margin:0}
