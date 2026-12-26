@@ -3,7 +3,7 @@
 
 /* ───────── tokens ───────── */
 html:root[data-suite-scale="fluid"]{
-  font-size:16px;
+  font-size:16px;scrollbar-gutter:stable;
   --font-serif:"Instrument Sans",-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
   --font-plain:var(--font-serif);--font-sans:var(--font-serif);--font-display:var(--font-serif);--font-mono:var(--font-serif);
   --display-weight:700;--weight-regular:400;--weight-medium:500;--weight-semibold:700;
@@ -14,7 +14,7 @@ html:root[data-suite-scale="fluid"]{
   --grain:none;--grain-opacity:0;--caption-style:normal;--press-scale:.98;
   /* the blue sheet, and the paper lying on it */
   --desk:#18327f;--desk-2:#27428f;--desk-line:#3e559b;--on-desk:#fff;--on-desk-2:#c9d4f5;--desk-ink:#18327f;
-  --slip:#fff;--slip-ink:#14182c;--slip-2:#575e78;--slip-line:#878fac;--slip-shadow:none;
+  --seg-on:#fff;--slip:#fff;--slip-ink:#14182c;--slip-2:#575e78;--slip-line:#878fac;--slip-shadow:none;
   --highlighter:#dbe3ff;--on-highlighter:#18327f;--mark-bg:var(--highlighter);--mark-ink:var(--on-highlighter);
   --bg:#fff;--surface:#fff;--surface-raised:#fff;--surface-2:#f3f5fb;--surface-hover:#e6eaf6;--paper:#fff;
   --text:#14182c;--text-2:#575e78;--text-3:#575e78;--text-disabled:#646b84;
@@ -32,7 +32,7 @@ html:root[data-suite-scale="fluid"]{
 }
 html:root[data-suite-scale="fluid"][data-scheme="dark"]{
   --desk:#1d3170;--desk-2:#2b4185;--desk-line:#3e5194;--on-desk:#edf0fa;--on-desk-2:#c3cdf0;--desk-ink:#142456;
-  --slip:#edf0fa;--slip-ink:#14182c;--slip-2:#4b526c;--slip-line:#7680a3;
+  --seg-on:#33395a;--slip:#edf0fa;--slip-ink:#14182c;--slip-2:#4b526c;--slip-line:#7680a3;
   --bg:#0f1220;--surface:#0f1220;--surface-raised:#191d30;--surface-2:#191d30;--surface-hover:#262b44;--paper:#0f1220;
   --text:#edf0fa;--text-2:#a6aec8;--text-3:#a6aec8;--text-disabled:#939bb6;
   --accent:#a4b8ff;--accent-text:#a4b8ff;--accent-hover:#c6d3ff;--accent-tint:#262b44;--accent-soft:#262b44;--on-accent:#0f1220;--focus:#a4b8ff;--selection-bg:#33427a;
@@ -52,7 +52,7 @@ html:root[data-suite-scale="fluid"][data-theme="ink"][data-scheme="dark"]{--desk
 @media (prefers-color-scheme:dark){
 html:root[data-suite-scale="fluid"]:not([data-scheme="light"]):not([data-scheme="dark"]){
   --desk:#1d3170;--desk-2:#2b4185;--desk-line:#3e5194;--on-desk:#edf0fa;--on-desk-2:#c3cdf0;--desk-ink:#142456;
-  --slip:#edf0fa;--slip-ink:#14182c;--slip-2:#4b526c;--slip-line:#7680a3;
+  --seg-on:#33395a;--slip:#edf0fa;--slip-ink:#14182c;--slip-2:#4b526c;--slip-line:#7680a3;
   --bg:#0f1220;--surface:#0f1220;--surface-raised:#191d30;--surface-2:#191d30;--surface-hover:#262b44;--paper:#0f1220;
   --text:#edf0fa;--text-2:#a6aec8;--text-3:#a6aec8;--text-disabled:#939bb6;
   --accent:#a4b8ff;--accent-text:#a4b8ff;--accent-hover:#c6d3ff;--accent-tint:#262b44;--accent-soft:#262b44;--on-accent:#0f1220;--focus:#a4b8ff;--selection-bg:#33427a;
@@ -175,30 +175,6 @@ mark,.your-mark{color:var(--on-highlighter);background:var(--highlighter);border
 .keyboard-help summary{cursor:pointer;display:flex;gap:.5rem;align-items:center;list-style:none;font-size:.9375rem;font-weight:600;color:var(--text);min-height:1.5rem}
 .keyboard-help p{max-width:24rem;margin-top:.25rem;font-size:.8125rem}
 
-/* ───────── kit list: a heading per state ───────── */
-.kit-group>.section-line{display:flex;align-items:center;gap:.5rem;min-height:2.75rem}
-.kit-group>.section-line h2{font-size:1.125rem}
-.kit-group>.section-line>span{font-size:.8125rem;color:var(--text-2)}
-.kit-group>.section-line::after{content:"";flex:1;height:1px;margin-left:.5rem;background:var(--border)}
-.kit-group>ul{display:grid;gap:.75rem;list-style:none;margin:0;padding:0}
-.kit-list-row{position:relative;background:var(--surface);box-shadow:var(--sheet-shadow)}
-.insights-view .empty{padding:2rem 0}
-
-/* ───────── Apply kits: prepared folders ───────── */
-.apply-list-view .kit-groups{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.5rem 1.25rem;align-items:start}
-.kit-group{min-width:0}
-.kit-group.kit-span-2{grid-column:span 2}.kit-group.kit-span-3{grid-column:1/-1}
-.kit-group>ul{grid-template-columns:repeat(var(--kit-cols,1),minmax(0,1fr));padding-top:.875rem}
-.kit-span-2>ul{--kit-cols:2}.kit-span-3>ul{--kit-cols:3}
-.kit-list-row{display:block;border-radius:0 .5rem .5rem .5rem}
-.kit-list-row::before{content:"";position:absolute;left:0;top:-.5rem;width:4.5rem;height:.5625rem;border-radius:.375rem .5rem 0 0;background:var(--surface);box-shadow:-1px 0 0 rgb(20 36 59 / .07),1px 0 0 rgb(20 36 59 / .07),0 -1px 0 rgb(20 36 59 / .07)}
-.kit-list-row>a:first-child{display:grid;gap:.125rem;padding:.875rem 1.125rem 1rem;color:inherit;text-decoration:none;border-radius:.5rem}
-.kit-list-row b{font-size:1.125rem;font-weight:600}
-.kit-list-row>a>span{font-size:.8125rem;color:var(--text-2)}
-.kit-list-row .kit-holds{margin-top:.5rem;padding-top:.5rem;border-top:1px dashed var(--hairline)}
-.kit-list-row .kit-step{margin-top:.375rem;font-size:.9375rem;font-weight:600;color:var(--text)}
-[data-kit-group=yours] .kit-list-row::before{background:var(--highlighter);box-shadow:none}
-
 /* ───────── the kit: your part on the desk, the materials on paper ───────── */
 .kit-desk{padding:1.25rem 0 2rem;margin-bottom:1.75rem}
 .kit-desk .kit-header{position:relative;top:auto;background:none;padding:0;margin:0 0 1.5rem}
@@ -301,9 +277,6 @@ mark,.your-mark{color:var(--on-highlighter);background:var(--highlighter);border
 /* ───────── between laptop and phone ───────── */
 @media(min-width:900px) and (max-width:1229px){
   html:root[data-suite-scale="fluid"]{--gutter:1.5rem}
-  
-  
-  
 }
 
 /* ───────── phone ───────── */
@@ -319,35 +292,15 @@ mark,.your-mark{color:var(--on-highlighter);background:var(--highlighter);border
   .bottom-nav>a{font-family:var(--font-serif);color:var(--text-2)}
   .bottom-nav>a[aria-current]{color:var(--text);font-weight:600}
   .bottom-nav>a[aria-current] .ico{color:var(--accent)}
-  
-  
   .page-head{margin-bottom:1.125rem}
   .page-head h1{font-size:1.75rem}
-  
-  
-  
-  
-  
-  
-  
-  
-  
-  
-  
   .desk-undo{bottom:8rem;max-width:calc(100vw - 2rem)}
-  
-  
-  .kit-group>ul{grid-template-columns:minmax(0,1fr)}
-  
-  
   .materials-list{grid-template-columns:minmax(0,1fr)}
   .materials-list>.resume-row,.materials-list>.send-paper{grid-column:1;justify-self:stretch}
   .materials-list>.send-paper{margin-top:.625rem;width:100%}
   .materials-list>.resume-row{flex-wrap:nowrap}
   .materials-list>.resume-row>span{flex:0 1 auto;min-width:0}
   .materials-list>.resume-row b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .apply-list-view .kit-groups{grid-template-columns:minmax(0,1fr)}
-  .kit-group.kit-span-2,.kit-group.kit-span-3{grid-column:auto}
   .kit-desk{padding:.75rem 0 1.25rem;margin-bottom:1.25rem}
   .kit-desk .kit-header{margin-bottom:1.25rem}
   .kit-desk .kit-title-line h1{font-size:1.75rem}
@@ -401,8 +354,6 @@ mark,.your-mark{color:var(--on-highlighter);background:var(--highlighter);border
 
 
 @media(max-width:899px){
-  
-  
   .bottom-nav .header-menu summary{font-size:.75rem;line-height:1.4;padding:.375rem .5rem}
   /* the kit's fixed step bar sits above the bottom bar: the page's last lines clear both */
   body:has(.kit-bottom-action) .honest{padding-bottom:calc(9rem + env(safe-area-inset-bottom))}

@@ -65,6 +65,17 @@ try{
   await press(p,'Save to tracker','#main');await p.until(`__gh.json('${FILE}').length===3`,6000);
   await place(p,'addjob');assert.equal(await value(p,'#add-company'),'');assert.equal(await asks(p),false);
  });
+ await scenario('the hours fields fold away until they are used, and keep what was typed',1440,async p=>{
+  const open=()=>p.eval("document.querySelector('.cec-fields').open");
+  await place(p,'addjob');await type(p,'#add-company','Example Hours');assert.equal(await open(),false);
+  await click(p,'.cec-fields>summary');await type(p,'#add-weeklyHours','20');
+  await click(p,'.cec-fields>summary');await p.until("!document.querySelector('.cec-fields').open");
+  await place(p,'now');await there(p,'li.job');await place(p,'addjob');assert.equal(await value(p,'#add-weeklyHours'),'20');assert.equal(await open(),true);
+  await press(p,'Save to tracker','#main');await p.until(`__gh.json('${FILE}').find(j=>j.company==='Example Hours')?.weeklyHours==='20'`,6000);
+  await p.until("!document.querySelector('.cec-fields')",6000);   // the saved job opens
+  await place(p,'addjob');await there(p,'.cec-fields');assert.equal(await open(),false);
+  await type(p,'#add-status','working');await p.until("document.querySelector('.cec-fields').open");
+ });
  await scenario('a kit answer, an outcome and a new step stay until saved',1440,async p=>{
   await place(p,'apply');await click(p,'.kit-groups a');
   await type(p,'#answer-k-why-edit','because of the hours');

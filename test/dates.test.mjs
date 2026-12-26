@@ -18,8 +18,8 @@ test('a date-only value is shown as that day west of UTC', () => {
   process.env.TZ = 'America/Vancouver';
   const run = vm.createContext({ lang: 'en' });
   vm.runInContext(line('function fmtDate(') + ';globalThis.out=fmtDate', run);
-  assert.equal(run.out('2026-12-31'), '31 Dec 2026');
-  assert.equal(run.out('2026-12-31T06:00:00.000Z'), '30 Dec 2026', 'a real instant still follows the local clock');
+  assert.equal(run.out('2026-12-31'), 'Dec 31, 2026');
+  assert.equal(run.out('2026-12-31T06:00:00.000Z'), 'Dec 30, 2026', 'a real instant still follows the local clock');
 });
 
 test('Upcoming deadlines keeps a deadline until its day is over', () => {

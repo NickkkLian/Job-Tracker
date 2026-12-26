@@ -21,6 +21,9 @@
 .header-menu summary:hover,.header-menu[open]>summary,.region-menu>summary{color:var(--text-2);background:none;border:0}
 .header-menu summary:hover,.header-menu[open]>summary{background:var(--surface-hover);color:var(--text)}
 .header-menu-items{right:0;left:auto;border:1px solid var(--border);border-radius:1rem}
+.header-menu-items button{display:flex;align-items:center;justify-content:space-between;gap:1.5rem;width:100%}
+.header-menu-items button>span:not(.sr-only){margin:0;color:var(--text-2)}
+.header-menu-items button[aria-current]{font-weight:700;color:var(--accent)}
 .topbar [data-settings-slot]>.suite-preference,.topbar [data-settings-slot]>.suite-gear{color:var(--text-2)}
 .topbar [data-settings-slot]>button:hover{background:var(--surface-hover);color:var(--text)}
 .topbar :focus-visible{outline-color:var(--focus)}
@@ -30,13 +33,30 @@
 .main{padding:.5rem var(--gutter) 2rem}
 .main-in{max-width:85rem}
 .main:has(.kit-desk){padding-top:.5rem}
-.subnav{display:flex;gap:1.5rem;border-bottom:1px solid var(--border);margin:0 0 1.75rem;overflow-x:auto;scrollbar-width:none}
-.subnav a{padding:.625rem 0;color:var(--text-2);font-weight:700;border-bottom:2px solid transparent;margin-bottom:-1px;white-space:nowrap;text-decoration:none}
-.subnav a[aria-current]{color:var(--text);border-color:var(--accent)}
-.saved-health{display:flex;flex-wrap:wrap;gap:.5rem 1rem;align-items:center;margin-bottom:1rem;color:var(--text-2)}
+h1[tabindex="-1"]:focus{outline:0}   /* a page's name takes focus for screen readers; it is not a control */
+/* Find jobs and Papers: the place, its parts, and at the right what the open part offers */
+.place-head{display:flex;align-items:center;gap:1.5rem;min-height:2.75rem;margin:0 0 1.75rem}
+.place-head .place{font-size:2rem;font-weight:700;line-height:1.15;letter-spacing:-.02em;margin:0;white-space:nowrap}
+.subnav{display:flex;gap:.125rem;padding:.25rem;background:var(--surface-2);border-radius:.5rem;overflow-x:auto;scrollbar-width:none}
+.subnav a{display:flex;align-items:center;min-height:2rem;padding:0 .75rem;border-radius:.375rem;color:var(--text-2);font-size:.875rem;font-weight:700;white-space:nowrap;text-decoration:none}
+.subnav a:hover{color:var(--text)}
+.subnav a[aria-current]{background:var(--seg-on);color:var(--text);box-shadow:0 1px 2px rgb(20 24 44 / .16)}
+.main-in{position:relative;--page:64rem}
+.main-in:has(#add-jd,.apply-list-view){--page:100%}.main-in:has(.diag){--page:46rem}
+.main-in:has(>.place-head) .page-head{position:absolute;top:0;left:0;width:min(100%,var(--page));justify-content:flex-end;min-height:2.75rem;margin:0;gap:.5rem;pointer-events:none;z-index:15}
+.main-in:has(>.place-head) .page-head>*{pointer-events:auto}
+.main-in:has(>.place-head) .page-head h1{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.page-help[open]{flex-basis:auto}.page-help[open]>summary{float:none;margin:0}
+.page-help>summary:hover,.page-help[open]>summary{background:var(--surface-hover);color:var(--text)}
+.page-help[open]>p{position:absolute;z-index:40;top:calc(100% + .25rem);left:0;width:min(24rem,80vw);margin:0;padding:1rem 1.125rem;background:var(--surface-raised);border:1px solid var(--border);border-radius:1rem;box-shadow:var(--float-shadow);font-size:.875rem;color:var(--text)}
+.main-in:has(>.place-head) .page-head .page-help[open]>p{left:auto;right:0}
+.saved-health{display:flex;flex-wrap:wrap;gap:.5rem 1rem;align-items:center;margin-top:1.5rem;padding-top:1rem;border-top:1px solid var(--border);color:var(--text-2)}
+.saved-health p{margin:0}
 
 /* ───── Today ───── */
 .today{display:grid;grid-template-columns:25rem minmax(0,1fr);gap:3.5rem;align-items:start;padding:0 0 4rem}
+/* it stays beside the list; one that is higher than the window sticks by its foot (--sheet-h: followSheet in today.jsx) */
+@media(min-width:1001px){.sheet{position:sticky;top:min(var(--header-height,4.5rem) + .5rem,100vh - var(--sheet-h,0px) - 1rem)}}
 .sheet{background:var(--desk);color:var(--on-desk);border-radius:1rem;padding:1.75rem 1.75rem 1rem;}
 .sheet :focus-visible{outline-color:var(--on-desk)}
 .sheet h1{font-size:2rem;line-height:1.15;letter-spacing:-.02em;color:var(--on-desk);margin:0 0 1.25rem}
@@ -70,11 +90,12 @@ a.allfor:hover{background:var(--desk-2)}
 .records{min-width:0}
 kbd{font-size:.8125rem}
 .insights-view .stat small,.insights-view .stat .amt{font-size:.8125rem}
-.scopes{display:flex;align-items:baseline;gap:1.5rem;margin-bottom:1.25rem}
-.scopes>button[data-scope]{background:none;border:0;padding:.25rem 0;color:var(--text-2);font-weight:700;font-size:1rem;white-space:nowrap;cursor:pointer}
+.scopes{display:flex;align-items:center;gap:1.5rem;margin-bottom:1.25rem}
+.scopes>button[data-scope]{background:none;border:0;padding:.25rem 0;color:var(--text-2);font-weight:700;font-size:1.125rem;letter-spacing:-.01em;white-space:nowrap;cursor:pointer}
 .scopes>button[data-scope]:hover{color:var(--text)}
 .scopes span{font-weight:400;margin-left:.375rem}
-.scopes>button[aria-pressed=true]{font-size:1.5rem;letter-spacing:-.015em;color:var(--text)}
+.scopes>button[data-scope]{border-bottom:2px solid transparent}
+.scopes>button[data-scope][aria-pressed=true]{color:var(--text);border-color:var(--accent)}
 .scopes .add{margin-left:auto;align-self:center;gap:.5rem}
 .days{display:flex;align-items:flex-end;gap:.125rem;height:5.75rem;margin:0 0 1rem;overflow-x:auto;scrollbar-width:none}
 .days button{flex:1 1 0;min-width:1.75rem;height:100%;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;background:none;border:0;padding:0;font-size:.8125rem;color:var(--text-2);line-height:1.25;cursor:pointer}
@@ -84,19 +105,19 @@ kbd{font-size:.8125rem}
 .records .toolbar{display:flex;flex-wrap:nowrap;gap:.75rem;align-items:center;position:sticky;top:var(--header-height,4.5rem);z-index:12;background:var(--bg);padding:.75rem 0;margin:0}
 .toolbar .field{display:flex;align-items:center;gap:.5rem;flex:1;min-width:0;height:2.5rem;border:1px solid var(--border-input);border-radius:.5rem;padding:0 .75rem;color:var(--text-2);margin:0}
 .toolbar .field:focus-within{outline:2px solid var(--focus);outline-offset:-1px}
-.toolbar .field input,.toolbar .field input[type=search]{flex:1;min-width:0;width:100%;border:0;background:none;box-shadow:none;outline:0;padding:0;height:100%;min-height:0;font-size:1rem;color:var(--text)}
-.toolbar .seg{display:inline-flex;background:var(--surface-2);border-radius:.5rem;padding:.25rem;gap:.125rem;border:0;flex:none}
-.toolbar .seg button{background:none;border:0;border-radius:.375rem;padding:.25rem .75rem;min-height:2rem;color:var(--text-2);font-weight:700;font-size:.875rem;white-space:nowrap;cursor:pointer}
-.toolbar .seg button[aria-pressed=true]{background:var(--bg);color:var(--text);box-shadow:0 1px 2px rgb(20 24 44 / .16)}
+.toolbar .field input,.toolbar .field input[type=search]{flex:1;min-width:0;width:100%;border:0;background:none;box-shadow:none;outline:0!important;padding:0;height:100%;min-height:0;font-size:1rem;color:var(--text)}
+.seg{display:inline-flex;background:var(--surface-2);border-radius:.5rem;padding:.25rem;gap:.125rem;border:0;flex:none}
+.seg button{height:auto;background:none;border:0;border-radius:.375rem;padding:.25rem .75rem;min-height:2rem;color:var(--text-2);font-weight:700;font-size:.875rem;white-space:nowrap;cursor:pointer}
+.seg button[aria-pressed=true]{background:var(--seg-on);color:var(--text);box-shadow:0 1px 2px rgb(20 24 44 / .16)}
 .filter-tools{position:relative;flex:none}
 .filter-tools>summary{display:flex;align-items:center;gap:.375rem;min-height:2.5rem;padding:0 .75rem;border:1px solid var(--border-input);border-radius:.5rem;font-size:.875rem;font-weight:700;cursor:pointer;list-style:none;white-space:nowrap}
 .filter-tools>summary::-webkit-details-marker{display:none}
 .filter-tools>div{position:absolute;z-index:35;top:calc(100% + .375rem);right:0;display:grid;gap:.375rem;min-width:17rem;padding:.75rem;background:var(--bg);border:1px solid var(--border);border-radius:1rem;box-shadow:var(--float-shadow)}
 .filter-tools label{font-size:.8125rem;color:var(--text-2)}
 .filter-tools select{width:100%}
-.chips{display:flex;flex-wrap:wrap;gap:.5rem;margin:.25rem 0 .75rem}
+.chips{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem;margin:.25rem 0 .75rem}
 .chips .chip{display:inline-flex;align-items:center;gap:.375rem;background:var(--surface-hover);border:0;border-radius:1rem;min-height:2rem;padding:0 .75rem;font-size:.875rem;cursor:pointer;color:var(--text)}
-.applications-meta{color:var(--text-2);margin:0 0 .5rem}
+.chips .applications-meta{color:var(--text-2);margin:0 .5rem 0 0;min-height:2rem;display:flex;align-items:center}
 .pipeline.application-list{display:block}
 .application-list .grp{margin:0 0 2rem;scroll-margin-top:calc(var(--header-height,4.5rem) + 4rem)}   /* a jump lands below the header and the search row */
 .application-list .job-open{scroll-margin-top:calc(var(--header-height,4.5rem) + 7rem);scroll-margin-bottom:5rem}   /* and a focused row is never under them */
@@ -109,38 +130,49 @@ kbd{font-size:.8125rem}
 .more-rows{display:flex;flex-wrap:wrap;gap:.75rem;margin:1rem 0 0}
 .application-list .names{display:block;width:100%;color:var(--text-2);font-size:.875rem;margin:0;padding:.625rem 0;font-weight:400;overflow-wrap:anywhere}
 .rows-list,.fy-group ul,.log{list-style:none;margin:0;padding:0}
-.application-list li.job.application-row{display:block;position:relative;border:0;border-bottom:1px solid var(--border);border-radius:0;background:none;box-shadow:none;padding:0;margin:0;min-height:0}
-.application-list li.job:hover,.application-list li.job:focus-within{background:var(--surface-hover);z-index:5}
+.application-list li.application-row{display:block;position:relative;border:0;border-bottom:1px solid var(--border);border-radius:0;background:none;box-shadow:none;padding:0;margin:0;min-height:0}
+.application-list .application-row{isolation:isolate}
+.application-list .application-row:hover,.application-list .application-row:focus-within,.application-list .application-row:has(.job-move[open]){z-index:5}
+.application-list .application-row::before{content:"";position:absolute;inset:0 -.75rem;border-radius:.5rem;z-index:-1}   /* the tint reaches past the words on both sides */
+.application-list .application-row:hover::before,.application-list .application-row:focus-within::before{background:var(--surface-2)}
 .application-row .job-open{all:unset;box-sizing:border-box;display:grid;grid-template-columns:3.5rem minmax(0,16.5rem) minmax(0,1fr) 8.25rem;gap:1.25rem;align-items:baseline;width:100%;padding:.4375rem 0;cursor:pointer}
-.application-row .job-open:focus-visible{outline:2px solid var(--focus);outline-offset:-2px;border-radius:.5rem}
+.application-row .job-open:focus-visible{outline:0}
+.application-list .application-row:has(>.job-open:focus-visible)::before{outline:2px solid var(--focus);outline-offset:-2px}
+/* a list in which no row has a date gives the column back; the reason a job is held back needs the wide column */
+[data-undated] .application-row .when{display:none}
+[data-undated] .application-row .job-open{grid-template-columns:minmax(0,16.5rem) minmax(0,1fr) 8.25rem}
+[data-list=hold] .application-row .job-open{grid-template-columns:3.5rem minmax(0,12rem) minmax(0,1fr) minmax(0,1fr)}
+[data-list=hold][data-undated] .application-row .job-open{grid-template-columns:minmax(0,14rem) minmax(0,1fr) minmax(0,1fr)}
 .application-row .when{color:var(--text-2);font-size:.875rem;white-space:nowrap}
 .application-row .job-sub{font-size:.9375rem;font-weight:700;color:var(--text);overflow-wrap:anywhere;white-space:normal;max-width:none}
 .application-row .role{color:var(--text-2);font-weight:400;font-size:.9375rem;white-space:normal;overflow:visible;overflow-wrap:anywhere}
 .application-row .stand{color:var(--text-2);font-size:.875rem;overflow-wrap:anywhere}
 .application-row .stand.hot{color:var(--accent);font-weight:700}
 .cl{font-style:normal;display:inline-block;min-width:1.25rem;height:1.25rem;line-height:1.125rem;padding:0 .3125rem;text-align:center;border:1px solid var(--border);border-radius:.25rem;margin-left:.375rem;font-size:.8125rem}
-.application-row .job-move{position:absolute;right:-.5rem;top:50%;margin-top:-1rem;display:block}
-.job-move>summary{display:flex;align-items:center;justify-content:center;width:2rem;height:2rem;border-radius:.5rem;background:var(--surface-hover);list-style:none;cursor:pointer;opacity:0}
+.application-row .job-move{position:absolute;right:0;top:50%;margin-top:-1rem;display:block}
+.job-move>summary{display:flex;align-items:center;justify-content:center;width:2rem;height:2rem;border-radius:.5rem;background:var(--surface-2);color:var(--text-2);list-style:none;cursor:pointer;opacity:0}
+.job-move>summary:hover,.job-move[open]>summary{background:var(--surface-hover);color:var(--text)}
 .job-move>summary::-webkit-details-marker{display:none}
 .application-row:hover .job-move>summary,.application-row:focus-within .job-move>summary,.job-move[open]>summary{opacity:1}
 .job-move .move-options{position:absolute;z-index:30;right:0;top:calc(100% + .25rem);display:none;gap:.125rem;min-width:13rem;padding:.5rem;background:var(--bg);border:1px solid var(--border);border-radius:1rem;box-shadow:var(--float-shadow)}
 .job-move[open] .move-options{display:grid}
 .move-options button{background:none;border:0;border-radius:.5rem;text-align:left;padding:.5rem .75rem;min-height:2.25rem;color:var(--text);font-size:.875rem;cursor:pointer}
 .move-options button:hover,.move-options button:focus-visible{background:var(--surface-hover)}
-.application-list .empty{padding:2rem 0;text-align:left}
+.empty,.application-list .empty,.insights-view .empty{display:grid;justify-items:start;gap:.5rem;padding:1.5rem 0;border:0;text-align:left}
+.empty h2{font-size:1.125rem}
 .desk-undo{color:var(--action-ink);background:var(--action)}
 .desk-undo .btn{background:none;border:0;color:var(--action-ink);text-decoration:underline;box-shadow:none}
 
 /* ───── all that waits ───── */
-.for-you{padding-bottom:4rem}
-.for-you>h1{font-size:2rem;margin:.5rem 0 2rem}
+.for-you{padding-bottom:4rem;max-width:68rem}
+.for-you>h1{font-size:2rem;margin:.5rem 0 1.75rem}
 .fy-group{margin-bottom:2rem}
 .fy-group .gh{display:flex;gap:.75rem;align-items:baseline;border-bottom:1px solid var(--border-input);padding:.5rem 0}
 .fy-group .gh h2{font-size:1rem;margin:0}.fy-group .n{color:var(--text-2)}
-.fy{display:grid;grid-template-columns:2rem 4.5rem minmax(0,1fr) minmax(0,1.1fr) auto;gap:1rem;align-items:start;padding:.75rem 0;border-bottom:1px solid var(--border)}
+.fy{display:grid;grid-template-columns:1.5rem 4.25rem minmax(0,1.2fr) minmax(0,1fr) 7rem;gap:1rem;align-items:start;padding:.75rem 0;border-bottom:1px solid var(--border)}
 .fy .tick{width:1.5rem;height:1.5rem;padding:0;border:1.5px solid var(--border-input);border-radius:50%;background:none;display:grid;place-items:center;color:transparent;cursor:pointer}
 .fy .tick:hover{color:var(--text-2)}.fy.done .tick{background:var(--accent);border-color:var(--accent);color:var(--bg)}
-.fy .d{font-weight:700}.fy .what{margin:0;color:var(--text-2)}
+.fy>.btn{justify-self:end;gap:.375rem}.fy .d{color:var(--text-2)}.fy .what{margin:0;color:var(--text-2)}
 .fy-jobs b{display:block;overflow-wrap:anywhere}
 .fy-job{display:block;background:none;border:0;padding:.125rem 0;text-align:left;color:var(--text-2);cursor:pointer;font-size:.9375rem}
 .fy-job:hover{color:var(--text);text-decoration:underline}
@@ -149,9 +181,10 @@ kbd{font-size:.8125rem}
 /* ───── one application ───── */
 .job-detail-sheet{padding-bottom:4rem}
 .job-detail-sheet .back-link{display:inline-flex;align-items:center;gap:.25rem;width:auto;white-space:nowrap;margin:0 0 1rem;padding:.25rem .5rem .25rem 0;min-height:2rem}
-.job-detail-sheet .back-link svg,.for-you .back-link svg{width:1rem;height:1rem;flex:none}
-.for-you .back-link{display:inline-flex;align-items:center;gap:.25rem}
-.jh h1:focus,.for-you>h1:focus{outline:0}
+.back-link svg,.back-button svg,.back-chevron{width:1rem;height:1rem;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.back-link,.back-button{color:var(--text-2);font-size:.9375rem}
+.back-link:hover,.back-button:hover{color:var(--text)}
+.for-you .back-link{display:inline-flex;align-items:center;gap:.25rem;min-height:2rem}
 .jobpage{display:grid;grid-template-columns:minmax(0,1fr) 21rem;gap:4rem;align-items:start}
 .job-main{min-width:0}
 .jh h1{font-size:2rem;line-height:1.15;margin:0;overflow-wrap:anywhere}
@@ -170,7 +203,7 @@ kbd{font-size:.8125rem}
 .sentlist>div{display:grid;grid-template-columns:9rem minmax(0,1fr);gap:1rem;padding:.75rem 0;border-top:1px solid var(--border)}
 .sentlist>div:first-child{border:0;padding-top:0}
 .sentlist dt{color:var(--text-2)}.sentlist dd{margin:0;overflow-wrap:anywhere}
-.job-side{position:sticky;top:calc(var(--header-height,4.5rem) + .5rem);min-width:0}
+.job-side{position:sticky;top:calc(var(--header-height,4.5rem) + 1.25rem);min-width:0}
 .job-side h2{margin-top:2rem}
 .stamp{display:inline-block;font-family:"Plex Stamp",var(--font-serif);font-weight:700;color:var(--danger);border:2px solid var(--danger);border-radius:.375rem;padding:.5rem .875rem;transform:rotate(-3deg);font-size:.8125rem;line-height:1.4;text-transform:uppercase}
 .stamp big{display:block;font-size:1.5rem;line-height:1.1;letter-spacing:.04em}
@@ -184,14 +217,127 @@ kbd{font-size:.8125rem}
 .job-detail-sheet .stack>*{margin:0;padding:1rem 0;border-top:1px solid var(--border);border-radius:0;background:none;box-shadow:none}
 .job-detail-sheet .stack>:first-child{border-top:0;padding-top:0}
 .job-detail-sheet .card-head{display:flex;flex-wrap:wrap;gap:.75rem;align-items:center;margin-bottom:.5rem}
-.job-detail-sheet .kv4{display:flex;flex-wrap:wrap;gap:.25rem 1.5rem;margin:0}
-.job-detail-sheet .kv4>div{display:flex;align-items:baseline;gap:.375rem;min-width:0}
-.job-detail-sheet .kv4 dd{margin:0;font-weight:500;overflow-wrap:anywhere}
-.job-detail-sheet .slots{display:grid;grid-template-columns:minmax(0,1fr);gap:1rem}
-.job-detail-sheet .file-slot{background:none;box-shadow:none;padding:.375rem 0}
-.job-detail-sheet #det-notes{min-height:5rem;width:100%}
+.job-detail-sheet .kv4{display:block;max-width:46rem;margin:0}
+.job-detail-sheet .kv4>div{display:grid;grid-template-columns:9rem minmax(0,1fr);gap:1rem;padding:.5rem 0}
+.job-detail-sheet .kv4 dt{font-size:.9375rem}
+.job-detail-sheet .kv4 dd{margin:0;font-size:.9375rem;font-weight:400;overflow-wrap:anywhere}
+.job-detail-sheet .card-head h2,.job-detail-sheet .stack h2{font-size:1rem}
+.job-detail-sheet .slots{display:grid;grid-template-columns:minmax(0,1fr);gap:0;max-width:46rem}
+.job-detail-sheet .file-slot{background:none;box-shadow:none;padding:.5rem 0;border-radius:0}
+.job-detail-sheet .file-slot+.file-slot{border-top:1px solid var(--border)}
+.slot-head h3{flex:0 1 9rem;font-weight:400}.slot-none{color:var(--text-2)}.slot-acts{margin-left:auto}
+.job-detail-sheet #det-notes{min-height:7rem;max-height:24rem;width:100%;field-sizing:content}
 .job-detail-sheet .form-acts{justify-content:flex-start;margin-top:.625rem}
 .job-detail-sheet .sheet-foot .btn{border-color:transparent;background:none;box-shadow:none;padding:0;color:var(--text-2);text-decoration:underline}
+
+/* ───── the parts of Find jobs, Papers and Numbers: no boxes, space and a line part them ───── */
+.main-in:has(>.place-head) .card,.insights-side .card,.insights-view .chart{background:none;box-shadow:none;border-radius:0;padding:0}
+.main-in:has(>.place-head) .stack{gap:2.5rem;align-items:start;max-width:var(--page)}
+.main-in:has(>.place-head) .stack .hint{max-width:46rem}
+.main-in:has(>.place-head) .card>h2,.main-in:has(>.place-head) .card-head h2,.fs legend{font-size:1.125rem;font-weight:700}
+.main-in:has(>.place-head) .card-head{margin-bottom:.75rem}
+.fs legend{margin-bottom:.25rem}
+.form-grid{gap:1rem 1.25rem}
+.fld>label{font-size:.875rem;font-weight:400;color:var(--text-2)}
+.job-detail-sheet .fs legend{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}   /* "Edit details" above it says so */
+.cec-fields{margin:0 0 1.25rem;border-block:1px solid var(--border)}.cec-fields[open]{padding-bottom:1rem}
+.main-in:has(#add-jd) .form-acts{justify-content:flex-start}
+.main-in:has(#al-email) .form-acts{justify-content:flex-start}
+.al-key{padding:.75rem 1rem;background:var(--surface-2);border-radius:.5rem}.al-key p{margin:0}
+.al-key .fold[open]{flex-basis:100%;order:3}
+.al-reset{margin:-.5rem 0 1.25rem}.al-reset .btn-link{padding:0}
+.or{display:none}
+.main-in:has(#ghost-in) .stack{gap:1.75rem}
+textarea.ghost-in{margin-top:0}
+.line-format{margin:.25rem 0 .75rem}.line-format p+p{margin-top:.5rem}
+.ghost-about{border-top:1px solid var(--border);padding-top:.5rem}
+.ghost-rules{margin:.25rem 0 .75rem;padding-left:1.25rem;list-style:disc;max-width:46rem}
+/* resumes: one row each */
+.main-in:has(.resume) .stack{gap:0}
+.card.resume{width:100%;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:.75rem 1.5rem;padding:.75rem 0!important;border-bottom:1px solid var(--border)}
+.card.resume .md-box{grid-column:1/-1}
+.resume-open b{font-size:.9375rem}
+.sections{border-inline:0;border-radius:0;background:none;width:100%;max-width:64rem}
+.sec-row{grid-template-columns:minmax(0,1fr) auto auto;padding-inline:0}.sec-meta{min-width:9rem;justify-content:flex-end}
+.diag+.diag{border-top:1px solid var(--border);padding-top:2rem!important}
+
+/* ───── apply kits: rows, as on Today ───── */
+.kit-list-row .kit-step,.kit-copied{display:block;margin-top:.125rem;font-size:.875rem;color:var(--text)}
+.apply-list-view .gh{cursor:default;position:static}.apply-list-view .gh:hover h2{color:inherit}
+.apply-list-view .job-open{text-decoration:none;color:inherit}
+/* kits that are not sent have no date yet */
+.kit-list-row .when:empty{display:none}
+.kit-list-row .job-open:has(>.when:empty){grid-template-columns:minmax(0,16.5rem) minmax(0,1fr) 8.25rem}
+
+/* ───── one kit: the head of a job page; blue only while a step waits for the person ───── */
+.kit-desk{color:var(--text);padding:0;margin-bottom:2.25rem}
+.kit-desk::before{display:none}
+.kit-desk :focus-visible{outline-color:var(--focus)}
+.kit-desk .field-err{color:var(--danger)}
+.kit-desk .kit-header{margin:0}
+.kit-desk .back-button{display:inline-flex;min-height:2rem;margin:0 0 1rem;font-size:.9375rem;color:var(--text-2)}
+.kit-desk .kit-title-line{gap:.25rem}
+.kit-desk .kit-title-line h1{color:var(--text);font-size:2rem;line-height:1.15;overflow-wrap:anywhere}
+.kit-desk .kit-byline{display:flex;flex-wrap:wrap;gap:.25rem 1.25rem;margin:.5rem 0 0;color:var(--text-2);font-size:.9375rem}
+.kit-desk .kit-byline>span{color:inherit;font-size:inherit;margin:0}
+.kit-overflow summary{width:2.25rem;height:2.25rem;border:1px solid var(--border);border-radius:.5rem;color:var(--text)}.kit-overflow summary:hover,.kit-overflow[open] summary{background:var(--surface-hover);color:var(--text)}
+.kit-desk .your-part{display:block;background:var(--desk);color:var(--on-desk);border-radius:1rem;padding:1.25rem 1.5rem;margin:1.5rem 0 0}
+.kit-desk .your-part :focus-visible{outline-color:var(--on-desk)}
+.kit-desk .your-part>h2.slip-flag{position:static;height:auto;padding:0;margin:0 0 .5rem;background:none;box-shadow:none;color:var(--on-desk-2);font:400 .875rem/1.4 var(--font-serif)}
+.kit-desk .your-part :is(mark,b){background:none;color:var(--on-desk);padding:0}
+.kit-desk .your-part .your-steps input{accent-color:var(--slip)}
+.kit-desk .your-part :is(.other-handoff>summary,.mark-sent){color:var(--on-desk-2)}
+.kit-desk .your-part .btn,[data-scheme="dark"] .kit-desk .your-part .btn:not(.btn-primary){background:var(--slip);color:var(--desk-ink);border-color:var(--slip);font-weight:700}
+.kit-desk .your-part.is-settled{background:none;color:var(--text);padding:0;margin:.75rem 0 0}
+.kit-desk .your-part.is-settled>h2.slip-flag{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.kit-desk .your-part.is-settled>p{font-size:.9375rem;font-weight:700;margin:0}
+.kit-answer.brief-answer{grid-column:span 3}   /* two even columns; a long answer takes both */
+.kit-answer>.hint{margin-left:0!important;max-width:none}
+.kit-answer,.materials-list>.resume-row,.materials-list>.send-paper{box-shadow:none;border:1px solid var(--border)!important}
+.steps-aside{box-shadow:none;padding:0}
+.materials-list>.section-line h2,.answer-heading h3,.answer-jumps h2{font-size:1.125rem}
+
+/* ───── numbers: figures on the page, one size ───── */
+.month-line h2,.insights-extra>summary,.insights-view .ch-head h2,.insights-side .card-head h2{font-size:1.125rem;font-weight:700}
+.month-figures{background:none;box-shadow:none;padding:0;gap:.5rem 3rem}
+.month-figures>li,.month-figures>li+li{display:grid;gap:.125rem;padding:0;border:0}
+.month-figures b,.insights-view .stat .big{font-size:2rem;font-weight:700;line-height:1.15;letter-spacing:-.02em}
+.cover-preview>summary,.form-note>summary{text-decoration:underline;text-underline-offset:.2em}
+.month-figures span,.insights-view .stat .lbl{font-size:.875rem;color:var(--text-2)}
+.insights-view .stats{gap:.5rem 3rem}
+.insights-view .stat{background:none;box-shadow:none;border-radius:0;padding:0}
+.insights-view .stat small,.insights-view .stat .amt{font-size:.8125rem}
+.insights-grid{margin-top:2.25rem;gap:4rem}.insights-side{gap:2.25rem}
+.insights-side .rows{margin:0}
+.insights-side .rows>li{display:grid;grid-template-columns:4rem minmax(0,1fr);gap:1rem;width:100%;max-width:none;padding:.625rem 0}
+.fy .d,.insights-side .deadline-date,.nx small{white-space:nowrap}
+.insights-side .deadline-date{font-weight:400;color:var(--text-2)}
+.insights-side .deadline-job{display:grid;gap:.125rem}.insights-side .deadline-job small{font-size:.875rem}
+.insights-view .cec-empty{color:var(--text-2)}
+
+.note{max-width:46rem;border:0;border-radius:.5rem;background:var(--surface-2);color:var(--text-2)}
+.ghost-more>summary{list-style:none;cursor:pointer}.ghost-more>summary::-webkit-details-marker{display:none}
+.ghost-more>summary::before{content:"+";display:inline-block;width:1rem}.ghost-more[open]>summary::before{content:"−"}
+
+/* ───── how it works ───── */
+.about-view{grid-template-columns:repeat(2,minmax(0,1fr));gap:2rem 4rem}
+.about-view>section{background:none;box-shadow:none;border-radius:0;padding:0}
+.system-diagram{border-radius:1rem;margin-bottom:.5rem}
+
+/* ───── nothing connected yet: one thing to do ───── */
+.main-in>.connect{background:var(--desk);color:var(--on-desk);border:0;border-radius:1rem;box-shadow:none;padding:1.75rem;max-width:40rem;margin:0 0 2rem}
+.main-in>.connect h1{color:var(--on-desk)}.main-in>.connect p{color:var(--on-desk-2)}
+.main-in>.connect a{color:var(--on-desk)}.main-in>.connect .btn{background:var(--slip);color:var(--desk-ink);border-color:var(--slip)}
+.main-in>.connect :focus-visible{outline-color:var(--on-desk)}
+.main-in:has(>.connect) .today:not(:has(li.job)){display:none}
+
+/* the first read failed: the page is only this message, written by assets/first-read.js */
+#read-recovery{max-width:34rem!important;margin:12vh auto!important;padding:0 var(--gutter)!important}
+#read-recovery h1{font-size:2rem;margin:0 0 .75rem}
+#read-recovery p{margin:0 0 1.5rem;color:var(--text-2)}
+#read-recovery button{min-height:2.75rem;padding:0 1.25rem;border:1px solid var(--action);border-radius:.5rem;background:var(--action);color:var(--action-ink);font-weight:700}
+#read-recovery #read-open-settings+button{background:none;border-color:var(--border-input);color:var(--text)}
+.error{border:0;background:var(--danger-tint);border-radius:1rem;max-width:46rem}
 
 @media(min-width:1700px){html:root[data-suite-scale="fluid"]{font-size:18px}}
 @media(max-width:1300px){
@@ -212,6 +358,7 @@ kbd{font-size:.8125rem}
   .topbar #job-save-status{margin-right:.5rem;column-gap:.5rem}
   .topbar .region-menu{margin-right:.5rem}
 }
+@media(min-width:1200px){.topbar #job-save-status,.topbar #job-save-status *{white-space:nowrap}}
 @media(min-width:900px) and (max-width:1040px){
   .topbar .brand{margin-right:.5rem}
   .topbar .desktop-nav a{padding-inline:.5rem}
@@ -229,14 +376,36 @@ kbd{font-size:.8125rem}
   .sheet{padding:1.25rem 1.25rem .5rem}
   .sheet h1{font-size:1.75rem;margin-bottom:1rem}
   .nextup .nx:nth-of-type(n+4){display:none}
-  .scopes{flex-wrap:wrap;gap:.25rem 1.25rem}
-  .scopes>button[aria-pressed=true]{font-size:1.25rem}
+  .scopes{gap:0;justify-content:space-between}
+  .scopes>button[data-scope]{font-size:.875rem;min-height:2.75rem}
+  .scopes span{margin-left:.25rem}
+  .btn,.btn-sm,.nx{min-height:2.75rem}.btn-icon{width:2.75rem;min-width:2.75rem}
+  .kit-answer.kit-answer{grid-column:1/-1}
+  .fy .tick{width:1.75rem;height:1.75rem}
+  .where button,.back-link,.for-you .back-link,.job-detail-sheet .back-link,.kit-desk .back-button{min-height:2.75rem}
+  .place-head{display:block;margin-bottom:1.5rem}
+  .place-head .place{display:flex;align-items:center;min-height:2.75rem;font-size:1.75rem;margin-bottom:.75rem}
+  .subnav a{flex:1 0 auto;justify-content:center;min-height:2.25rem;padding:0 .625rem}
+  .jt{gap:1.25rem;padding-right:2rem;-webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 2.5rem),transparent);mask-image:linear-gradient(90deg,#000 calc(100% - 2.5rem),transparent)}
+  .month-figures{display:grid;grid-template-columns:repeat(3,auto);justify-content:start;gap:2rem}
+  .insights-view .stats{gap:1.25rem 2rem}
+  .insights-grid{gap:2.25rem}
+  .about-view{grid-template-columns:minmax(0,1fr);gap:1.75rem}
+  .card.resume{position:relative;grid-template-columns:minmax(0,1fr)}
+  .resume-top{padding-right:6rem}.card.resume .sec-icons{position:absolute;top:.5rem;right:0}
+  .sec-row{grid-template-columns:minmax(0,1fr) auto;padding-block:.5rem}.sec-row .sec-icons{grid-column:2;grid-row:1/3}
+  .sec-meta{grid-row:2;grid-column:1;justify-content:flex-start;padding-left:1.375rem}
+  .job-detail-sheet .back-link,.kit-desk .back-button,.for-you .back-link{margin-bottom:.25rem}.for-you>h1{margin-top:0}
+  .job-detail-sheet .kv4>div{grid-template-columns:7rem minmax(0,1fr)}
+  .slot-head h3{flex:0 1 auto}
+  .honest a,.honest button{min-height:2.75rem;display:inline-flex;align-items:center}
   .scopes .add{display:none}
   .records .toolbar{gap:.5rem}
   .toolbar .seg button{padding:.25rem .5rem}
   .filter-tools>summary{width:2.75rem;justify-content:center;padding:0}
   .filter-tools>summary span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
-  .application-row .job-open{grid-template-columns:minmax(0,1fr) auto;gap:0 .75rem;padding:.625rem 0}
+  .application-list .application-row .job-open.job-open.job-open{grid-template-columns:minmax(0,1fr) auto;gap:.125rem .75rem;padding:.625rem 0}
+  [data-list=hold] .application-row .stand.stand{grid-column:1/-1;grid-row:3;text-align:left;max-width:none}
   .application-row .job-sub{grid-column:1;grid-row:1}
   .application-row .role{grid-column:1;grid-row:2}
   .application-row .when{grid-column:2;grid-row:1;text-align:right}
@@ -248,10 +417,14 @@ kbd{font-size:.8125rem}
 }
 /* phone: one header row, so the save state keeps its room beside a long region name */
 @media(max-width:639px){
+  /* the header scrolls away here, so nothing leaves room for it */
+  .records .toolbar{top:0}.application-list .gh{top:3.875rem}
+  .topbar .brand{min-height:2.75rem;display:flex;align-items:center}
   .topbar:has(#job-save-status),.topbar:has(#job-save-status[data-save-state]){padding:0 .5rem!important;gap:.375rem!important}
   .topbar .brand{margin:0}
   .topbar [data-settings-slot]{gap:.5rem}
   .topbar #job-save-status{--save-status-font-size:.75rem;font-size:.75rem;line-height:1.25;margin-right:0}
+  .topbar .region-menu{margin-left:auto}
   .topbar .region-menu summary{max-width:6rem;font-size:.8125rem}
 }
 @media(max-width:359px){

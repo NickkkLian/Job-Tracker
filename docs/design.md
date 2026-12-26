@@ -14,6 +14,9 @@ sheet on the left; the second is the white ledger beside it, every record groupe
 - **A record is a page**, not a dialog: what matters if they call, what was sent, the stamp that says whether it went,
   and where it stands.
 
+- **Find jobs, Papers and Numbers** have no boxes either: the place's name with its parts beside it, then headings,
+  rows and space. A kit opens with the same head as a record; its step for the person is the only blue on it.
+
 ## Where things are
 
 | File | Holds |

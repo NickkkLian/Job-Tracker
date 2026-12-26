@@ -148,7 +148,7 @@ function TodayTab({region, jobs, setJobs, desk, onOpen, go, resumeDb, formatting
   ].sort((a, b) => (a.day || '9').localeCompare(b.day || '9')).slice(0, cards.length > 3 ? 3 : 5);
 
   const nothing = !jobs.length && !desk.kits.some(k => Ledger.countryOf(k) === region);
-  const sheet = <section className="sheet" aria-label={T('等你的事','For you')}>
+  const sheet = <section className="sheet" ref={followSheet} aria-label={T('等你的事','For you')}>
     <h1 tabIndex={-1}>{nothing ? T('还没有申请','Nothing here yet') : cards.length ? T(`现在有 ${cards.length} 件事等你`, `${cards.length} ${cards.length === 1 ? 'needs' : 'need'} you now`) : T('今天没有要你做的事','Nothing needs you today')}</h1>
     <DeskError desk={desk} openSettings={openSettings}/>
     {nothing && <div className="empty-account"><button type="button" className="btn first" onClick={() => go('addjob')}>{T('添加职位','Add job')}</button>{!DEMO && <a className="btn ghost" href="?demo=1">{T('看看示例','Try the demo')}</a>}</div>}
@@ -171,11 +171,12 @@ function TodayTab({region, jobs, setJobs, desk, onOpen, go, resumeDb, formatting
     const line = item => {
       const done = !!doneMap[item.key], a = item.ask, company = a ? a.company : item.row.company;
       const list = a ? a.jobs.map(j => <button type="button" key={j.id} className="fy-job" onClick={() => onOpen(j.id)}>{j.role}</button>) : <button type="button" className="fy-job" onClick={() => openEntry(item.row)}>{item.row.role}</button>;
+      const link = a && ['account','signin','code'].includes(a.kind) && ApplyKits.url(jobLink(a.jobs[0]));
       const what = a ? askText(a) : item.type === 'kit' ? kitLabel(item.step.text) : stateName(item.row.state);
       return <li className={`fy${done ? ' done' : ''}`} key={item.key}>
         <button type="button" className="tick" disabled={desk.busy} aria-pressed={done} aria-label={T(`完成：${company}`, `Done: ${company}`)} onClick={() => { if (done) { const n = {...doneMap}; delete n[item.key]; setDone(n); writeMap('jobapp:done-for-you', n); } else finish(item); }}><Icon name="check" size={14}/></button>
         <span className="d">{item.by ? shortDay(item.by) : ''}</span><div className="fy-jobs"><b>{company}</b>{list}</div><p className="what">{what}</p>
-        <button type="button" className="btn" onClick={() => a ? onOpen(a.jobs[0].id) : openEntry(item.row)}>{T('查看','Read')}</button></li>;
+        {link ? <a className="btn" href={link} target="_blank" rel="noreferrer">{askButton(a.kind)}<Icon name="open" size={14}/></a> : <button type="button" className="btn" onClick={() => a ? onOpen(a.jobs[0].id) : openEntry(item.row)}>{a ? askButton(a.kind) : T('打开','Open')}</button>}</li>;
     };
     return <div className="for-you"><a className="back-link" href="#" onClick={e => { e.preventDefault(); go('now'); }}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg>{T('今天','Today')}</a>
       <h1 tabIndex={-1}>{T(`${total} 件等你`, `${total} ${total === 1 ? 'waits' : 'wait'} for you`)}</h1><DeskError desk={desk}/>
@@ -191,9 +192,10 @@ function TodayTab({region, jobs, setJobs, desk, onOpen, go, resumeDb, formatting
   const byName = (a, b) => name(a).localeCompare(name(b));
   const scopes = [['sent', T('已投递','Sent')], ['wait', T('待投','Not sent yet')], ['hold', T('暂缓','Held back')], ['saved', T('已收藏','Saved')]];
 
+  const whenOf = r => r.group === 'sent' ? view.sort === 'day' && !query && r.day && Book.daysBetween(r.day, today) < 14 ? r.kitOnly ? '' : Book.timeOf(r.stamp) : shortDay(r.day) : shortDay(r.job.applicationDeadline);
   const row = r => {
     const job = r.job, role = job.role || T('（无职位名）','(no title)'), company = job.company || T('（无公司）','(no company)'), teer = teerNumber(job);
-    const when = r.group === 'sent' ? view.sort === 'day' && !query && r.day && Book.daysBetween(r.day, today) < 14 ? r.kitOnly ? '' : Book.timeOf(r.stamp) : shortDay(r.day) : shortDay(job.applicationDeadline);
+    const when = whenOf(r);
     const stand = r.group === 'sent' ? whereName(r.where) : r.group === 'wait' ? needName(Book.need(job)) || T('材料已备','Papers ready') : r.group === 'hold' ? String(job.hold) : job.applicationDeadline ? T('有截止日','Has a closing date') : job.dateAdded ? T(`收藏于 ${shortDay(job.dateAdded)}`, `Saved ${shortDay(job.dateAdded)}`) : '';
     return <li key={job.id} className="job application-row" data-status={job.status} data-job={job.id} data-entry="row">
       <button type="button" className="job-open" title={`${company} · ${role}`} onClick={() => r.kitOnly ? location.hash = kitHref(r.kit) : onOpen(job.id)}>
@@ -209,7 +211,7 @@ function TodayTab({region, jobs, setJobs, desk, onOpen, go, resumeDb, formatting
   const names = list => { const u = [...new Set(list.map(r => r.job.company))]; return u.slice(0, 6).join(', ') + (u.length > 6 ? T(` 等 ${u.length} 家`, ` and ${u.length - 6} more`) : ''); };
   const section = (key, title, meta, list, open) => ({key, title, meta, list, open});
   const drawSection = ({key, title, meta, list, open}, part) => <section className="grp" key={key} data-group={key}>
-    <button type="button" className="gh" aria-expanded={open} onClick={() => set({open: {...view.open, [key]: !open}})}><h2>{title}</h2><span className="n">{meta}</span><Icon name={open ? 'down' : 'chevron'} size={14}/></button>
+    {title && <button type="button" className="gh" aria-expanded={open} onClick={() => set({open: {...view.open, [key]: !open}})}><h2>{title}</h2><span className="n">{meta}</span><Icon name={open ? 'down' : 'chevron'} size={14}/></button>}
     {open ? <ul className="rows-list">{part.map(row)}</ul> : <p className="names">{names(list)}</p>}</section>;
   const showMore = (shown, total, more) => {
     const left = total - shown, step = Math.min(MORE_ROWS, left);
@@ -235,7 +237,7 @@ function TodayTab({region, jobs, setJobs, desk, onOpen, go, resumeDb, formatting
   const jobsCount = list => countOf(list.length, '个职位', 'job');
 
   const body = () => {
-    if (!hits.length) return <div className="empty"><h2>{!rows.length ? T(`${rName(REGION_BY[region])}还没有申请`, `No applications in ${rName(REGION_BY[region])} yet`) : filtered ? T('没有符合这些筛选条件的申请','No applications match these filters') : T('这一组还是空的','Nothing in this group')}</h2>{filtered ? <button type="button" className="btn" onClick={clear}>{T('清除筛选','Clear filters')}</button> : !jobs.length && <button type="button" className="btn" onClick={() => go('addjob')}>{T('添加职位','Add job')}</button>}</div>;
+    if (!hits.length) return <div className="empty"><h2>{!rows.length ? T(`${rName(REGION_BY[region])}还没有申请`, `No applications in ${rName(REGION_BY[region])} yet`) : filtered ? chips.length ? T('没有符合这些筛选条件的申请','No applications match these filters') : T(`没有找到「${view.search.trim()}」`, `Nothing found for “${view.search.trim()}”`) : T('这一组还是空的','Nothing in this group')}</h2>{filtered ? <button type="button" className="btn" onClick={clear}>{chips.length ? T('清除筛选','Clear filters') : T('清除搜索','Clear search')}</button> : !jobs.length && <button type="button" className="btn" onClick={() => go('addjob')}>{T('添加职位','Add job')}</button>}</div>;
     if (query) return drawList(scopes.map(([k, label]) => { const list = hits.filter(r => r.group === k).sort(byName); return list.length ? section('q' + k, label, String(list.length), list, view.open['q' + k] ?? true) : null; }));
     const map = new Map();
     if (view.sort === 'az') {
@@ -261,7 +263,7 @@ function TodayTab({region, jobs, setJobs, desk, onOpen, go, resumeDb, formatting
       const open = hits.filter(r => !r.job.applicationDeadline).sort(byName);
       return drawList([dated.length ? section('dated', T('有截止日','With a closing date'), jobsCount(dated), dated, view.open.dated ?? true) : null, open.length ? section('undated', T('没有截止日','No closing date'), jobsCount(open), open, view.open.undated ?? true) : null]);
     }
-    if (scope === 'hold') { const list = [...hits].sort(byName); return drawList([section('held', T('暂缓','Held back'), jobsCount(list), list, view.open.held ?? true)]); }
+    if (scope === 'hold') { const list = [...hits].sort(byName); return drawList([section('held', '', '', list, true)]); }
     return [...TIERS.map(t => t.id), ''].map(id => {
       const list = hits.filter(r => tierKey(r.job) === id).sort(byName); if (!list.length) return null;
       const open = filtered || (folds[id] ?? (id === 'T1' || id === ''));
@@ -295,24 +297,27 @@ function TodayTab({region, jobs, setJobs, desk, onOpen, go, resumeDb, formatting
         return <button type="button" key={d} className={`${age < 21 ? 'new' : ''}${first ? ' mon' : ''}`} onClick={() => jump(d)} aria-label={T(`${shortDay(d)}：投了 ${perDay[d]} 份`, `${shortDay(d)}: ${perDay[d]} sent`)}>{perDay[d]}<i style={{height:`${Math.max(.125, perDay[d] / most * 2.75)}rem`}}/><u>{age === 0 ? T('今天','Today') : first ? shortDay(d) : Number(d.slice(8))}</u></button>;
       })}</div>}
       <div className="toolbar">
-        <label className="field" htmlFor="trk-search"><Icon name="search" size={16}/><span className="sr-only">{T('搜索申请','Search applications')}</span><input id="trk-search" type="search" autoComplete="off" placeholder={T('雇主或职位','Employer or title')} value={view.search} onChange={e => set({search: e.target.value})}/></label>
-        <span className="seg" role="group" aria-label={T('排列方式','Order')}><button type="button" aria-pressed={view.sort === 'day'} onClick={() => set({sort:'day'})}>{scope === 'sent' ? T('按日期','By day') : T('分组','Grouped')}</button><button type="button" aria-pressed={view.sort === 'az'} onClick={() => set({sort:'az'})}>A–Z</button></span>
+        <label className="field" htmlFor="trk-search"><Icon name="search" size={16}/><span className="sr-only">{T('搜索申请','Search applications')}</span><input id="trk-search" type="search" autoComplete="off" placeholder={T('雇主或职位', isPhone() ? 'Search' : 'Employer or title')} value={view.search} onChange={e => set({search: e.target.value})}/></label>
+        {(scope !== 'hold' || view.sort === 'az') && <span className="seg" role="group" aria-label={T('排列方式','Order')}><button type="button" aria-pressed={view.sort === 'day'} onClick={() => set({sort:'day'})}>{scope === 'sent' ? T('按日期','By day') : T('分组','Grouped')}</button><button type="button" aria-pressed={view.sort === 'az'} onClick={() => set({sort:'az'})}>A–Z</button></span>}
         <details className="filter-tools"><summary><Icon name="filter" size={16}/><span>{T('筛选与工具','Filters & tools')}</span></summary><div>
           {scope === 'sent' && Object.keys(counts).length > 1 && <><label htmlFor="trk-state">{T('进展','Where it stands')}</label><select id="trk-state" value={view.state} onChange={e => set({state: e.target.value})}><option value="">{T('全部','All')}</option>{['talking','offer','working','sent','quiet','closed','withdrawn'].filter(w => counts[w]).map(w => <option key={w} value={w}>{whereName(w)} ({counts[w]})</option>)}</select></>}
           <label htmlFor="trk-tier">{T('梯队','Tier')}</label><select id="trk-tier" value={view.tier} onChange={e => set({tier: e.target.value})}><option value="all">{T('全部梯队','All tiers')}</option>{TIERS.map(t => <option key={t.id} value={t.id}>{T(t.zh, t.en)}</option>)}<option value="">{T('未分级','Unranked')}</option></select>
           {!!teers.length && <><label htmlFor="trk-teer">TEER</label><select id="trk-teer" value={view.teer} onChange={e => set({teer: e.target.value})}><option value="">{T('全部','All')}</option>{teers.map(t => <option key={t} value={t}>TEER {t}</option>)}</select></>}
           {lsGet('anthropicKey') && <button type="button" className="btn" onClick={() => setShowBatch(true)}>{T('为多个职位定制简历','Tailor résumés for several jobs')}</button>}
-          <button type="button" className="btn" onClick={() => { prefillGhost(jobs.filter(j => j.status === 'interested')); go('ghost'); }}>{T('检查收藏','Check saved rows')}</button>
+          <button type="button" className="btn" onClick={() => { prefillGhost(jobs.filter(j => j.status === 'interested')); go('ghost'); }}>{T('检查收藏的职位','Check the saved jobs')}</button>
         </div></details>
       </div>
-      {!!(chips.length || query) && <div className="chips">{chips.map(([k, label, empty]) => <button type="button" className="chip" key={k} onClick={() => set({[k]: empty})}>{label}<Icon name="x" size={12}/></button>)}<button type="button" className="chip" onClick={clear}>{T('清除筛选','Clear filters')}</button></div>}
-      {filtered && <p className="applications-meta" role="status">{T(`找到 ${hits.length} 条`, `${hits.length} ${hits.length === 1 ? 'match' : 'matches'}`)}</p>}
+      {filtered && <div className="chips"><p className={hits.length ? 'applications-meta' : 'sr-only'} role="status">{T(`找到 ${hits.length} 条`, `${hits.length} ${hits.length === 1 ? 'match' : 'matches'}`)}</p>{chips.map(([k, label, empty]) => <button type="button" className="chip" key={k} aria-label={T(`去掉筛选：${label}`, `Remove filter: ${label}`)} onClick={() => set({[k]: empty})}>{label}<Icon name="x" size={12}/></button>)}</div>}
       <p id="pipeline-announcement" className="sr-only" role="status" aria-live="polite">{announcement}</p>
-      <div className="pipeline application-list" data-region={region} data-scope={scope}>{body()}</div>
+      <div className="pipeline application-list" data-region={region} data-scope={scope} data-list={query ? 'all' : scope} data-undated={hits.every(r => !whenOf(r)) || undefined}>{body()}</div>
     </section>
     {toast}
   </div>;
 }
+
+// the sheet stays beside the list while it scrolls; one that is higher than the window stops at its own foot
+const sheetSize = typeof ResizeObserver === 'function' && new ResizeObserver(([e]) => e.target.style.setProperty('--sheet-h', `${Math.ceil(e.target.offsetHeight)}px`));
+const followSheet = el => { if (!sheetSize) return; sheetSize.disconnect(); if (el) sheetSize.observe(el); };
 
 // the day strip opens on its newest days; a stable function, so a later render leaves the reader's scroll alone
 const showLatest = el => { if (el) el.scrollLeft = el.scrollWidth; };
@@ -321,12 +326,12 @@ const showLatest = el => { if (el) el.scrollLeft = el.scrollWidth; };
 function SubNav({tab, go}) {
   const set = [['addjob','watchdog','ghost'], ['apply','library','profile','diagnosis']].find(s => s.includes(tab));
   if (!set || tab === 'apply' && /^#apply\//.test(location.hash)) return null;
-  return <nav className="subnav" aria-label={T('同一页下的部分','Parts of this page')}>{set.map(id => { const t = TABS.find(x => x.id === id); return <a key={id} data-sub={id} href={tabHref(id)} aria-current={tab === id ? 'page' : undefined} onClick={e => { e.preventDefault(); go(id); }}>{T(t.zh, t.label)}</a>; })}</nav>;
+  return <div className="place-head"><p className="place">{set[0] === 'addjob' ? T('找职位','Find jobs') : T('材料','Papers')}</p><nav className="subnav" aria-label={T('同一页下的部分','Parts of this page')}>{set.map(id => { const t = TABS.find(x => x.id === id); return <a key={id} data-sub={id} href={tabHref(id)} aria-current={tab === id ? 'page' : undefined} onClick={e => { e.preventDefault(); go(id); }}>{T(t.zh, t.label)}</a>; })}</nav></div>;
 }
 
 // old saved rows: hand them to the Ghost check
 function OldSaved({jobs, onFill}) {
   const old = jobs.filter(j => j.status === 'interested' && Ledger.age(j.dateAdded) > 30);
   if (!old.length) return null;
-  return <div className="saved-health"><p>{T(`${old.length} 条收藏超过 30 天`, `${old.length} saved over 30 days ago`)}</p><button type="button" className="btn" onClick={() => { prefillGhost(old); onFill(); }}>{T('检查这些收藏','Check these rows')}</button></div>;
+  return <div className="saved-health"><p>{T(`${old.length} 条收藏超过 30 天`, `${old.length} saved over 30 days ago`)}</p><button type="button" className="btn" onClick={() => { prefillGhost(old); onFill(); }}>{T('检查这些职位','Check them')}</button></div>;
 }

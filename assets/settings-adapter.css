@@ -3,3 +3,4 @@
 .brand .app-logo{width:calc(32 * var(--suite-px, 1px));height:calc(32 * var(--suite-px, 1px));flex:none;object-fit:contain}
 .topbar .suite-gear{width:auto;padding-inline:calc(12 * var(--suite-px, 1px))}
 @media(max-width:639px){.topbar{position:relative;flex-wrap:wrap}.topbar .brand{flex:1 1 calc(100% - calc(64 * var(--suite-px, 1px)));padding-right:calc(48 * var(--suite-px, 1px));min-width:0}.topbar #nl-settings-button{position:absolute;top:calc(12 * var(--suite-px, 1px));right:var(--gutter,calc(16 * var(--suite-px, 1px)))}.topbar .brand>span{display:none}}
+.suite-panel #suite-palette{appearance:none;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%237f8c9c' stroke-width='1.6'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right .625rem center;padding-right:2rem}

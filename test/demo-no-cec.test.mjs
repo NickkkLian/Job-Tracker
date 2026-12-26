@@ -45,7 +45,7 @@ test('real account outside Canada: plain Working',()=>{
 for(const [name,src,needle] of [
   ['Insights headline',app,'CEC hours`)}</h2>'],
   ['Insights empty-ledger line',app,"'CEC hours: no working jobs recorded yet'"],
-  ['job form hours fields',app,"'For the CEC hours ledger'"],
+  ['job form hours fields',app,"'Once you work there: CEC hours'"],
   ['job page hours fields',app,"['NOC', form.noc"],
   ['How it works section',ledger,"'CEC hours use a combined weekly cap'"],
 ])test(`${name} is hidden in the demo`,()=>{

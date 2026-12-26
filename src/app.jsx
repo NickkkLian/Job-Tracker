@@ -996,7 +996,7 @@ function stripMd(md) {
 
 function newId() { return `${Date.now()}_${Math.random().toString(36).slice(2,8)}`; }
 // Dates follow the page's language, not the browser's (the Chinese page used to show "9 Sept 2026")
-function fmtDate(iso) { if (!iso) return ''; const d = new Date(iso); if (isNaN(d)) return String(iso); return d.toLocaleDateString(lang === 'zh' ? 'zh-CN' : 'en-GB', {year:'numeric',month:'short',day:'numeric',...(/^\d{4}-\d{2}-\d{2}$/.test(iso)&&{timeZone:'UTC'})}); }
+function fmtDate(iso) { if (!iso) return ''; const d = new Date(iso); if (isNaN(d)) return String(iso); return d.toLocaleDateString(lang === 'zh' ? 'zh-CN' : 'en-US', {year:'numeric',month:'short',day:'numeric',...(/^\d{4}-\d{2}-\d{2}$/.test(iso)&&{timeZone:'UTC'})}); }
 function fmtNum(n) { return Math.round(n).toLocaleString(lang === 'zh' ? 'zh-CN' : 'en-GB'); }
 
 // ════════════════════════════════════════════════════════════════
@@ -1447,9 +1447,8 @@ function AiPromptSection({ resumeDb, job, formatting, glossary, tailoredResume, 
   ];
   return (
     <section className="card ai-help" aria-labelledby="ai-h">
-      <div className="card-head"><h2 id="ai-h">{T('用 Claude.ai 帮忙','AI help via Claude.ai')}</h2><details className="page-help"><summary aria-label={T('这些按钮怎么用','How these buttons work')}><Icon name="info"/></summary><p className="hint">{T('简历和求职信由 Claude 直接做成 PDF，下载后上传到职位里；其余三个在 Claude.ai 里直接读。',
+      <div className="card-head"><h2 id="ai-h">{T('写给 Claude.ai 的提示词','Prompts for Claude.ai')}</h2><details className="page-help"><summary aria-label={T('这些按钮怎么用','How these buttons work')}><Icon name="info"/></summary><p className="hint">{T('简历和求职信由 Claude 直接做成 PDF，下载后上传到职位里；其余三个在 Claude.ai 里直接读。',
         'For the resume and the cover letter Claude makes the PDF itself: download it and upload it to the job. Read the other three in Claude.ai.')}</p></details></div>
-      <p className="hint">{T('每个按钮写出一段可以直接贴进 Claude.ai 的提示词。','Each button writes a prompt to paste into Claude.ai.')}</p>
       {!hasResume && (
         <p className="need" id="ai-need">
           {T('先在「我的资料」里加上你的资料——提示词是用它写的。','Add your profile in My profile first — the prompts are built from it.')}{' '}
@@ -1952,6 +1951,10 @@ function JobFields({ form, set, idPrefix, error, onTyped }) {
   const v = k => form[k] || '';
   const isoOrEmpty = s => !s || /^\d{4}-\d{2}-\d{2}$/.test(s);
   const tierKnown = !form.priority || TIERS.some(t => t.id === form.priority);
+  // the hours fields open by themselves for a job you work in, and wherever one of them is filled in
+  const cecUsed = form.status === 'working' || ['noc','empType','weeklyHours','startDate','endDate'].some(k => form[k]);
+  const [cecOpen, setCecOpen] = useState(cecUsed);
+  useEffect(() => { if (cecUsed) setCecOpen(true); }, [cecUsed]);
   const errId = error ? `${id('company')}-err` : undefined;
   const text = (k, extra = {}) => <input id={id(k)} type="text" value={v(k)} onChange={e => { set(k, e.target.value); onTyped && onTyped(k); }} {...extra} />;
   const dateOrText = k => isoOrEmpty(v(k)) ? <input id={id(k)} type="date" value={v(k)} onChange={e => set(k, e.target.value)} /> : text(k);
@@ -1986,9 +1989,8 @@ function JobFields({ form, set, idPrefix, error, onTyped }) {
           <Fld id={id('applyMethod')} label={T('投递方式','Apply method')}>{text('applyMethod', { placeholder:T('Easy Apply / 直投 / ATS','Easy Apply / direct / ATS') })}</Fld>
         </div>
       </fieldset>
-      {cecShown() && <fieldset className="fs">
-        <legend>{T('给 CEC 工时账用','For the CEC hours ledger')}</legend>
-        <p className="hint">{T('在这份工作上班之后再填：状态是「在职·计工时」时工时账才会算它。','Only needed once you work in this job: the ledger counts it when the status is Working.')}</p>
+      {cecShown() && <details className="fold cec-fields" open={cecOpen} onToggle={e => setCecOpen(e.currentTarget.open)}>
+        <summary>{T('上班以后：CEC 工时','Once you work there: CEC hours')}</summary>
         <div className="form-grid">
           <Fld id={id('noc')} label={T('NOC 编码（加拿大职业分类）','NOC code (Canada’s job classification)')} hint={T('5 位数字，第二位是 TEER','5 digits; the second digit is the TEER')}>
             {text('noc', { inputMode:'numeric', placeholder:'21223', 'aria-describedby': `${id('noc')}-hint` })}
@@ -2001,7 +2003,7 @@ function JobFields({ form, set, idPrefix, error, onTyped }) {
           <Fld id={id('startDate')} label={T('入职日期','Start date')}>{dateOrText('startDate')}</Fld>
           <Fld id={id('endDate')} label={T('离职日期（还在职就空着）','End date (empty while you work there)')}>{dateOrText('endDate')}</Fld>
         </div>
-      </fieldset>}
+      </details>}
     </>
   );
 }
@@ -2050,12 +2052,12 @@ function AddJobTab({ resumeDb, formatting, glossary, library, jobs, setJobs, reg
           <div className="jd-acts">
             <FileUploadButton onFile={handleJdUpload} label={T('上传职位描述文件…','Upload job description…')} accept=".txt,.md,.markdown,.docx,.pdf" />
             <Btn onClick={() => fillFrom(form.jdText)} disabled={!form.jdText.trim()}>{T('从描述里填字段','Fill fields from the description')}</Btn>
-            <span className="count num">{fmtNum(form.jdText.length)} {T('字符','chars')}</span>
+            {!!form.jdText.length && <span className="count num">{fmtNum(form.jdText.length)} {T('字符','chars')}</span>}
           </div>
           {filled && (
             <p className={`status-bar${filled.keys.length ? ' done' : ''}`} role="status">
               {filled.keys.length
-                ? T(`已从描述里填好：${filled.keys.map(k => names[k]).join('、')}——请在下面核对。`, `Filled in from the description: ${filled.keys.map(k => names[k]).join(', ')} — check them below.`)
+                ? T(`已从描述里填好：${filled.keys.map(k => names[k]).join('、')}——请核对一遍。`, `Filled in from the description: ${filled.keys.map(k => names[k]).join(', ')} — please check them.`)
                 : T('描述里没有能填进空字段的内容。','Nothing in the description fitted an empty field.')}
             </p>
           )}
@@ -2422,7 +2424,7 @@ function BatchTailorModal({ region, jobs, setJobs, resumeDb, formatting, onClose
 
 
 
-const ledgerDate = value => {const d=new Date(value);return !value?'':isNaN(d)?String(value):d.toLocaleDateString(lang==='zh'?'zh-CN':'en-GB',{month:'short',day:'numeric',timeZone:'UTC'});};
+const ledgerDate = value => {const d=new Date(value);return !value?'':isNaN(d)?String(value):d.toLocaleDateString(lang==='zh'?'zh-CN':'en-US',{month:'short',day:'numeric',timeZone:'UTC'});};
 const GROUP_GLYPHS = {
   talk:<><path d="M7.500 9.500h9v6h-5l-3 2.500v-2.500h-1z"/><path d="M18.500 12.500h2v5.500h-1v2l-2.500-2h-4"/></>,
   yours:<path d="M10 20.500v-13M10 8h8.500l-2.600 3.250 2.600 3.250H10"/>,
@@ -2527,7 +2529,7 @@ function PdfUploadField({ label, pdfKey }) {
   return (
     <section className="card file-slot" aria-labelledby={headId}>
       <div className="slot-head">
-        <h3 id={headId}>{label}</h3>
+        <h3 id={headId}>{label}</h3>{!dataUrl && <span className="slot-none">{T('还没有 PDF','No PDF yet')}</span>}
         <div className="slot-acts">
           {dataUrl && <Btn className="btn-sm" onClick={handleDownload}>{T('下载 PDF','Download PDF')}</Btn>}
           <input ref={ref} type="file" accept=".pdf,application/pdf" onChange={handleUpload} className="hidden" />
@@ -2539,7 +2541,7 @@ function PdfUploadField({ label, pdfKey }) {
       {err && <p className={`status-bar ${err.kind}`} role="alert">{err.msg}</p>}
       {dataUrl ? (blobUrl ? <iframe className="pdf-view" src={blobUrl} title={label} {...(isHtml ? { sandbox: '' } : {})} />
                          : <div className="pdf-view skel-block" aria-busy="true"><span className="sr-only">{T('正在显示 PDF…','Rendering the PDF…')}</span></div>)
-               : <p className="drop">{T('还没有 PDF','No PDF yet')}</p>}
+               : null}
     </section>
   );
 }
@@ -2547,6 +2549,9 @@ function PdfUploadField({ label, pdfKey }) {
 // ════════════════════════════════════════════════════════════════
 // JOB DETAIL
 // ════════════════════════════════════════════════════════════════
+
+// the addresses in a note open; everything else stays the text it is
+const linked = text => String(text).split(/(https?:\/\/[^\s<>"'，。）)]+)/).map((part, i) => i % 2 ? <a key={i} href={part} target="_blank" rel="noreferrer">{part}</a> : part);
 
 function JobDetail({ region, job, resumeDb, formatting, glossary, library, jobs, setJobs, onBack, onOpenProfile, desk, kit }) {
   const draftName=`job:${region}:${job.id}`,[was]=useState(()=>keptDraft(draftName));
@@ -2618,7 +2623,8 @@ function JobDetail({ region, job, resumeDb, formatting, glossary, library, jobs,
   const stamp = record.appliedAt || job.appliedAt || '';
   const link = jobLink(job), proof = typeof job.proof === 'string' ? job.proof.trim() : '', version = typeof job.resumeVersion === 'string' ? job.resumeVersion.trim() : '';
   const hasCall = isSent && !!(job.notes || job.jdText);
-  const hasSent = !!(proof || version || link || kit || job.applyMethod || !isSent && (job.hold || Book.need(job)));
+  const proofFile = /^(~|\.{0,2}\/|[\w-]+\/)\S*\.\w{2,5}$/.test(proof) ? proof.split('/').pop() : '';   // a path on this computer says nothing here: its file name does
+  const hasSent = !!(proof || version || link && !ApplyKits.url(link) || kit || job.applyMethod && !ApplyKits.url(job.applyMethod) || !isSent && (job.hold || Book.need(job)));
   const tabs = [hasCall && ['call', T('如果来电','If they call')], hasSent && ['sent', isSent ? T('发出的内容','What was sent') : T('备好的内容','What is ready')], ['notes', T('备注与详情','Notes and details')], ['files', T('文件与提示词','Files and prompts')]].filter(Boolean);
   const shown = tabs.some(x => x[0] === part) ? part : tabs[0][0];
   const need = Book.need(job);
@@ -2648,19 +2654,19 @@ function JobDetail({ region, job, resumeDb, formatting, glossary, library, jobs,
               {kit && <a className="btn" href={kitHref(kit)}>{T('打开投递材料包','Open the Apply kit')}</a>}
             </div>
           </header>
-          <div className="jt" role="tablist">{tabs.map(([k, l]) => <button type="button" role="tab" key={k} id={`jt-${k}`} data-part={k} aria-selected={shown === k} aria-controls={`jp-${k}`} onClick={() => setPart(k)}>{l}</button>)}</div>
+          <div className="jt" role="tablist">{tabs.map(([k, l]) => <button type="button" role="tab" key={k} id={`jt-${k}`} data-part={k} aria-selected={shown === k} aria-controls={`jp-${k}`} onClick={e => { setPart(k); e.currentTarget.scrollIntoView({block:'nearest', inline:'center'}); }}>{l}</button>)}</div>
           {hasCall && <div role="tabpanel" id="jp-call" aria-labelledby="jt-call" hidden={shown !== 'call'}>
-            {job.notes && <section className="sec"><h2>{T('我的备注','My notes')}</h2><p className="words">{job.notes}</p></section>}
+            {job.notes && <section className="sec"><h2>{T('我的备注','My notes')}</h2><p className="words">{linked(job.notes)}</p></section>}
             {job.jdText && <section className="sec"><h2>{T('招聘启事写了什么','What the posting says')}</h2><p className="words">{job.jdText}</p></section>}
           </div>}
           {hasSent && <div role="tabpanel" id="jp-sent" aria-labelledby="jt-sent" hidden={shown !== 'sent'}>
             <dl className="sentlist">
               {!isSent && job.hold && <div><dt>{T('暂缓原因','Why it waits')}</dt><dd>{String(job.hold)}</dd></div>}
               {!isSent && need && <div><dt>{T('还差什么','What it needs')}</dt><dd>{needName(need)}</dd></div>}
-              {proof && <div><dt>{T('回执','Receipt')}</dt><dd>{proof}</dd></div>}
+              {proof && <div><dt>{T('回执','Receipt')}</dt><dd title={proof}>{proofFile || proof}</dd></div>}
               {version && <div><dt>{T('简历版本','Resume version')}</dt><dd>{version}</dd></div>}
-              {job.applyMethod && <div><dt>{T('投递方式','Apply method')}</dt><dd>{job.applyMethod}</dd></div>}
-              {link && <div><dt>{T('链接','Link')}</dt><dd>{ApplyKits.url(link) ? <a href={link} target="_blank" rel="noreferrer">{link}</a> : link}</dd></div>}
+              {job.applyMethod && !ApplyKits.url(job.applyMethod) && <div><dt>{T('投递方式','Apply method')}</dt><dd>{job.applyMethod}</dd></div>}
+              {link && !ApplyKits.url(link) && <div><dt>{T('链接','Link')}</dt><dd>{link}</dd></div>}
               {kit && <div><dt>{T('投递材料包','Apply kit')}</dt><dd><a href={kitHref(kit)}>{T('求职信和表格答案','Cover letter and form answers')}</a></dd></div>}
             </dl>
           </div>}
@@ -2705,8 +2711,8 @@ function JobDetail({ region, job, resumeDb, formatting, glossary, library, jobs,
                 <div className="card-head"><h2>{T('这份申请的 PDF','PDFs for this application')}</h2><details className="page-help"><summary aria-label={T('怎么拿到 PDF','How to get the PDFs')}><Icon name="info"/></summary><p className="hint">{T('从 Claude 拿 PDF：打开 Analysis 工具，粘贴提示词，下载生成的文件，再上传到这里。多数投递系统要分开上传简历和求职信；只要一个文件时（比如用邮件投递），求职信提示词已经让 Claude 做成两页：第一页简历，第二页求职信。文件保存在你仓库的 data/files/ 里，并缓存在这个浏览器中。',
                   'Get the PDF from Claude: turn on the Analysis tool, paste the prompt, download the file, upload it here. Most application portals take the resume and the cover letter as separate files; when one file is wanted (an email application, say), the cover-letter prompt already asks Claude for two pages, the resume first. Files are saved to data/files/ in your repo and cached in this browser.')}</p></details></div>
                 <div className="slots">
-                  <PdfUploadField label={T('定制简历 · PDF','Tailored resume · PDF')} pdfKey={`${region}:${job.id}:resume`} />
-                  <PdfUploadField label={T('求职信 · PDF','Cover letter · PDF')} pdfKey={`${region}:${job.id}:cover`} />
+                  <PdfUploadField label={T('定制简历','Tailored resume')} pdfKey={`${region}:${job.id}:resume`} />
+                  <PdfUploadField label={T('求职信','Cover letter')} pdfKey={`${region}:${job.id}:cover`} />
                 </div>
               </div>
               <AiPromptSection resumeDb={resumeDb} job={form} formatting={formatting} glossary={glossary} tailoredResume={form.tailoredResume||''} library={library} region={region} onOpenProfile={onOpenProfile} />
@@ -2715,7 +2721,7 @@ function JobDetail({ region, job, resumeDb, formatting, glossary, library, jobs,
         </div>
         <aside className="job-side">
           <div className={`stamp${isSent ? '' : ' off'}`}><big>{!isSent ? T('未投出','Not sent') : proof ? T('已送达','Received') : T('已投出','Sent')}</big>{isSent && (stamp ? `${shortDay(stamp)} ${Book.timeOf(stamp)}` : T('没有记录日期','No date recorded'))}</div>
-          {proof && <p className="proof-words">{proof}</p>}
+          {proof && !proofFile && <p className="proof-words">{proof}</p>}
           <h2>{T('进展','Where it stands')}</h2>
           <div className="where" role="radiogroup" aria-label={T('状态','Status')}>{STATUSES.map(st => <button type="button" role="radio" key={st.id} data-status-set={st.id} aria-checked={form.status === st.id} onClick={() => { if (form.status === st.id) return; markStatus(st.id); }}>{stName(st)}</button>)}</div>
           {!!log.length && <><h2>{T('经过','What happened')}</h2><ul className="log">{log.map(([at, what], i) => <li key={i}><span>{shortDay(at)} {Book.timeOf(at)}</span>{what}</li>)}</ul></>}
@@ -2973,8 +2979,8 @@ For each job return: company, role (the exact title on the career page), locatio
           'Paste a LinkedIn job-alert email; Claude looks up each posting on the company’s careers page and scores it against your profile, and you add the good ones to the tracker in one go.')} />
       <div className="stack">
         {!hasKey && (
-          <div className="status-bar warn al-key" id="al-need">
-            <p>{T('添加 API 密钥后可扫描邮件','Add an API key to scan emails')}</p><details><summary>{T('费用与密钥','Cost and key storage')}</summary><p>{T('每次约 $0.01–0.05，密钥只存在这个浏览器。','About $0.01–0.05 per scan. The key stays in this browser.')}</p></details>
+          <div className="al-key" id="al-need">
+            <p>{T('扫描和搜索需要一个 API 密钥。','Scanning and searching need an API key.')}</p><details className="fold"><summary>{T('费用与密钥','Cost and key storage')}</summary><p>{T('每次约 $0.01–0.05，密钥只存在这个浏览器。','About $0.01–0.05 per scan. The key stays in this browser.')}</p></details>
             {onOpenKey && <Btn className="btn-sm" onClick={e => onOpenKey(e.currentTarget)}>{T('去「设置」里添加','Add a key in Settings')}</Btn>}
           </div>
         )}
@@ -2992,7 +2998,7 @@ For each job return: company, role (the exact title on the career page), locatio
               </>}
               <Fld id="al-email" label={T('LinkedIn 职位提醒邮件','LinkedIn job-alert email')}>
                 <textarea id="al-email" rows={8} value={pastedText} onChange={e=>setPastedText(e.target.value)}
-                  placeholder={T("打开一封 LinkedIn 职位提醒邮件 → Ctrl+A → Ctrl+C → 粘贴到这里。\n邮件里有职位名称和公司名——Claude 找完整职位只需要这些。","Open a LinkedIn job alert email → Ctrl+A → Ctrl+C → paste here.\nThe email has job titles and company names — that's all Claude needs to search for the full listings.")} />
+                  placeholder={T("打开一封职位提醒邮件，全选、复制，然后贴在这里。","Open a job-alert email, select all, copy, and paste it here.")} />
               </Fld>
               <div className="form-acts">
                 <Btn variant="primary" onClick={scan} disabled={!profile.trim()||!pastedText.trim()||!hasKey} aria-describedby={!hasKey ? 'al-need' : undefined}>{T('搜索并打分','Search & score jobs')}</Btn>
@@ -3065,7 +3071,7 @@ For each job return: company, role (the exact title on the career page), locatio
                           <div className="form-grid two al-edit">
                             {f('company', T('公司','Company'))}{f('role', T('职位','Role'))}{f('location', T('地点','Location'))}{f('salary', T('薪资','Salary'))}
                             {f('url', T('申请链接','Apply URL'), true)}{f('description', T('职位描述','Job description'), true)}
-                            <div className="form-acts fld wide"><Btn onClick={()=>setEditingId(null)}>{T('简历已保存','Resume saved')}</Btn></div>
+                            <div className="form-acts fld wide"><Btn onClick={()=>setEditingId(null)}>{T('完成','Done')}</Btn></div>
                           </div>
                         )}
                       </li>
@@ -3156,8 +3162,8 @@ function PipelineChart({ p, titleId, eqId }) {
   };
   const srcH = hOf(p.apps), srcY = top0 + (plotH - srcH) / 2;
   const col1 = stack([
-    { id:'noanswer',   n:p.noAnswer,   kind:'unk', label:T('未回复','No answer') },
-    { id:'rejected',   n:p.rejected,   kind:'end', label:T('被拒','Rejected') },
+    { id:'noanswer',   n:p.noAnswer,   kind:'unk', label:T('未回复','No reply yet') },
+    { id:'rejected',   n:p.rejected,   kind:'end', label:T('已结束','Closed') },
     { id:'interviews', n:p.interviews, kind:'fwd', label:plur(p.interviews, '面试', 'Interview', 'Interviews') },
     { id:'other',      n:p.other,      kind:'unk', label:T('其他状态','Other status') },
   ], top0 + plotH / 2);
@@ -3340,9 +3346,9 @@ function InsightsTab({ jobs, regionName, onWorking, onAdd, desk }) {
       ) : (
         <>
 <details className="insights-extra" open><summary>{T('申请统计','Application statistics')}<Icon name="down" size={14}/></summary><div className="stats">
-            <div className="stat" data-entry="tile"><span className="big">{stats.total}</span><span className="lbl">{T('追踪中','tracked')}</span><small className="amt">{T(`${p.interested} 条待投`, `${p.interested} to apply`)}</small></div>
+            <div className="stat" data-entry="tile"><span className="big">{stats.total}</span><span className="lbl">{T('追踪中','tracked')}</span><small className="amt">{T(`${p.interested} 条还没投`, `${p.interested} not sent yet`)}</small></div>
             <div className="stat" data-entry="tile"><span className="big">{stats.last7}</span><span className="lbl">{T('本周新增','added this week')}</span><small className="amt">{T(`30 天内 ${stats.last30}`, `${stats.last30} in 30 days`)}</small></div>
-            <div className="stat" data-entry="tile"><span className="big">{stats.responseRate}%</span><span className="lbl">{T('回应率','response rate')}</span><small className="amt">{T(`基于 ${stats.applied} 条已投`, `of ${stats.applied} applied`)}</small></div>
+            <div className="stat" data-entry="tile"><span className="big">{stats.responseRate}%</span><span className="lbl">{T('回应率','response rate')}</span><small className="amt">{T(`基于 ${stats.applied} 条已投`, `of ${stats.applied} sent`)}</small></div>
             <div className="stat" data-entry="tile"><span className="big">{stats.offerRate}%</span><span className="lbl">{T('Offer 率','offer rate')}</span><small>{T(`基于 ${stats.applied} 条已投`,`of ${stats.applied} sent`)}</small></div>
           </div>
           <div className="insights-grid">
@@ -3353,9 +3359,7 @@ function InsightsTab({ jobs, regionName, onWorking, onAdd, desk }) {
                 <button type="button" aria-pressed={view === 'chart'} onClick={() => setView('chart')}>{T('图','Chart')}</button>
                 <button type="button" aria-pressed={view === 'table'} onClick={() => setView('table')}>{T('表','Table')}</button>
               </div>
-              <p>{T('每条投递只按它现在的状态算一次。','Each application counted once, at its current status.')}</p>
             </div>
-            {p.interested > 0 && <p className="chart-note">{T(`另有 ${p.interested} 条感兴趣、还没投`, `+${p.interested} interested, not applied yet`)}</p>}
             {view === 'chart' ? (
               p.apps > 0 ? <PipelineChart p={p} titleId="pipe-h" eqId="pipe-eq" /> : <p className="hint">{T('还没有投出去的申请。','No applications sent yet.')}</p>
             ) : (
@@ -3364,21 +3368,21 @@ function InsightsTab({ jobs, regionName, onWorking, onAdd, desk }) {
                   <thead><tr><th scope="col">{T('阶段','Stage')}</th><th scope="col" className="num">{T('申请数','Applications')}</th><th scope="col" className="num">{T('占比','Share')}</th></tr></thead>
                   <tbody>
                     <tr><td>{T('申请','Applications')}</td><td className="num">{p.apps}</td><td className="num">{share(p.apps)}</td></tr>
-                    <tr><td className="sub">{T('未回复','No answer')}</td><td className="num">{p.noAnswer}</td><td className="num">{share(p.noAnswer)}</td></tr>
-                    <tr><td className="sub">{T('被拒','Rejected')}</td><td className="num">{p.rejected}</td><td className="num">{share(p.rejected)}</td></tr>
+                    <tr><td className="sub">{T('未回复','No reply yet')}</td><td className="num">{p.noAnswer}</td><td className="num">{share(p.noAnswer)}</td></tr>
+                    <tr><td className="sub">{T('已结束','Closed')}</td><td className="num">{p.rejected}</td><td className="num">{share(p.rejected)}</td></tr>
                     <tr><td className="sub">{T('面试','Interviews')}</td><td className="num">{p.interviews}</td><td className="num">{share(p.interviews)}</td></tr>
                     <tr><td className="sub sub2">{T('Offer','Offers')}</td><td className="num">{p.offers}</td><td className="num">{share(p.offers)}</td></tr>
                     <tr><td className="sub sub2">{T('在职','Working')}</td><td className="num">{p.working}</td><td className="num">{share(p.working)}</td></tr>
                     <tr><td className="sub sub2">{T('进行中','In progress')}</td><td className="num">{p.inProgress}</td><td className="num">{share(p.inProgress)}</td></tr>
                     <tr><td className="sub sub2">{T('无 Offer','No offer')}</td><td className="num">{p.noOffer}</td><td className="num">{share(p.noOffer)}</td></tr>
                     {p.other > 0 && <tr><td className="sub">{T('其他状态','Other status')}</td><td className="num">{p.other}</td><td className="num">{share(p.other)}</td></tr>}
-                    <tr><td>{T('感兴趣（还没投）','Interested (not applied)')}</td><td className="num">{p.interested}</td><td className="num">—</td></tr>
+                    <tr><td>{T('还没投','Not sent yet')}</td><td className="num">{p.interested}</td><td className="num">—</td></tr>
                   </tbody>
                 </table>
               </div>
             )}
-            <p className="chart-eq" id="pipe-eq">
-              {T(`${p.apps} 条申请 = ${p.noAnswer} 未回复 + ${p.rejected} 被拒 + ${p.interviews} 面试`, `${p.apps} ${p.apps === 1 ? 'application' : 'applications'} = ${p.noAnswer} no answer + ${p.rejected} rejected + ${p.interviews} ${p.interviews === 1 ? 'interview' : 'interviews'}`)}
+            <p className={eq1 === p.apps && eq2 === p.interviews ? 'sr-only' : 'chart-eq'} id="pipe-eq">
+              {T(`${p.apps} 条申请 = ${p.noAnswer} 未回复 + ${p.rejected} 已结束 + ${p.interviews} 面试`, `${p.apps} ${p.apps === 1 ? 'application' : 'applications'} = ${p.noAnswer} no reply yet + ${p.rejected} closed + ${p.interviews} ${p.interviews === 1 ? 'interview' : 'interviews'}`)}
               {p.other > 0 ? T(` + ${p.other} 其他状态`, ` + ${p.other} other status`) : ''} {mark(eq1, p.apps)}
               {' · '}
               {T(`${p.interviews} 面试 = ${p.offers} Offer + ${p.working} 在职 + ${p.inProgress} 进行中 + ${p.noOffer} 无 Offer`, `${p.interviews} ${p.interviews === 1 ? 'interview' : 'interviews'} = ${p.offers} ${p.offers === 1 ? 'offer' : 'offers'} + ${p.working} working + ${p.inProgress} in progress + ${p.noOffer} no offer`)} {mark(eq2, p.interviews)}
@@ -3390,7 +3394,7 @@ function InsightsTab({ jobs, regionName, onWorking, onAdd, desk }) {
               <section className="card" aria-labelledby="ins-due">
                 <div className="card-head"><h2 id="ins-due">{T('即将截止','Upcoming deadlines')}</h2></div>
                 <ul className="rows">
-                  {stats.upcoming.map(j => <li key={j.id} data-entry="row"><span className="deadline-date">{ledgerDate(j.applicationDeadline)}</span><span className="deadline-job">{j.role} <small>· {j.company}</small></span></li>)}
+                  {stats.upcoming.map(j => <li key={j.id} data-entry="row"><span className="deadline-date">{shortDay(j.applicationDeadline)}</span><span className="deadline-job"><b>{j.company}</b><small>{j.role}</small></span></li>)}
                 </ul>
               </section>
             )}
@@ -3588,7 +3592,7 @@ function RegionApp({ region, tab, go, openJobId, setOpenJobId, trackerStatus, fo
   const shared = T('所有地区共用','Shared by all regions');
   const eyebrow = tabMeta.scope === 'region' ? regionLabel : shared;
   // The Ghost check reads nothing from the repo, so it works before (and without) any GitHub setup
-  if (tab === 'ghost') return <><SubNav tab={tab} go={go}/><OldSaved jobs={jobs} onFill={()=>setGhostFill(n=>n+1)}/><GhostTab key={ghostFill} eyebrow={eyebrow} /></>;
+  if (tab === 'ghost') return <><SubNav tab={tab} go={go}/><GhostTab old={<OldSaved jobs={jobs} onFill={()=>setGhostFill(n=>n+1)}/>} key={ghostFill} eyebrow={eyebrow} /></>;
   if (tab === 'apply') return <><SubNav tab={tab} go={go}/><ApplyTab openSettings={openSettings} desk={desk} go={go}/></>;
   if (tab === 'about') return <AboutTab go={go} openSettings={openSettings}/>;
   const today = tab === 'now' || tab === 'tracker';
@@ -3628,8 +3632,8 @@ function RegionApp({ region, tab, go, openJobId, setOpenJobId, trackerStatus, fo
 
   return (
     <>
-      {tab==='addjob'  && <AddJobTab resumeDb={resumeDb} formatting={formatting} glossary={glossary} library={library} jobs={jobs} setJobs={setJobs} region={region} onSaved={id=>{setFocusJob(id);go('tracker');window.dispatchEvent(new CustomEvent('jobapp:toast',{detail:T('已加入收藏','Added to Saved')}));}} onOpenProfile={()=>go('profile')} />}
       <SubNav tab={tab} go={go}/>
+      {tab==='addjob'  && <AddJobTab resumeDb={resumeDb} formatting={formatting} glossary={glossary} library={library} jobs={jobs} setJobs={setJobs} region={region} onSaved={id=>{setFocusJob(id);go('tracker');window.dispatchEvent(new CustomEvent('jobapp:toast',{detail:T('已加入收藏','Added to Saved')}));}} onOpenProfile={()=>go('profile')} />}
       {today && !openJob && <TodayTab region={region} jobs={jobs} setJobs={setJobs} desk={desk} go={go} resumeDb={resumeDb} formatting={formatting} initialStatus={trackerStatus} forYou={forYou} openSettings={openSettings} onOpen={id=>setOpenJobId(id)} focusJobId={focusJob} onFocused={()=>setFocusJob(null)}/>}
       {openJob && <JobDetail key={openJob.id} kit={desk.kits.find(k=>k.jobRef?.region===region&&String(k.jobRef.id)===String(openJob.id))} desk={desk} region={region} job={openJob} resumeDb={resumeDb} formatting={formatting} glossary={glossary} library={library} jobs={jobs} setJobs={setJobs} onBack={()=>{ setFocusJob(openJob.id); setOpenJobId(null); }} onOpenProfile={()=>go('profile')} />}
       {tab==='profile' && <ProfileTab sections={sections} updateSections={updateSections} formatting={formatting} setFormatting={setFormatting} glossary={glossary} setGlossary={setGlossary} region={region} resumeDb={resumeDb} />}
@@ -3653,7 +3657,7 @@ const GHOST_VERDICT = {
   clear:        { cls:'tag-success', en:'No warning signs found', zh:'没发现危险信号' },   // the calm one: it was tag-info, which is pink with a red dot in this palette and read as the alarm
 };
 const GHOST_ORDER = ['not-hiring', 'check', 'unknown', 'clear'];
-function GhostTab({ eyebrow }) {
+function GhostTab({ eyebrow, old }) {
   const [text, setText] = useState(() => ghostDraft || (DEMO ? GhostFlags.SAMPLE : ''));
   const [results, setResults] = useState(null);
   const [isSample, setIsSample] = useState(() => !ghostDraft && DEMO);
@@ -3678,14 +3682,14 @@ function GhostTab({ eyebrow }) {
           <textarea id="ghost-in" className="mono lined ghost-in" rows={8} value={text} spellCheck={false}
             onChange={e => { setText(e.target.value); ghostDraft = e.target.value; setIsSample(false); }}
             placeholder={'https://www.linkedin.com/jobs/view/… | company: … | title: … | posted: 12 days ago'} />
-          <p className="hint">{T('每行先放链接，后面用 " | " 接上职位页面上的信息：company:（公司）、title:（职位）、posted:（日期或「N days ago」）、live:（存活检查结果，由 ghost-check.mjs --live 写）。规则读的是这些信息：至少要有发布日期，公司和职位能让另外两条规则查得了。',
+          <details className="fold line-format"><summary>{T('一行怎么写','How to write a line')}</summary><p className="hint">{T('每行先放链接，后面用 " | " 接上职位页面上的信息：company:（公司）、title:（职位）、posted:（日期或「N days ago」）、live:（存活检查结果，由 ghost-check.mjs --live 写）。规则读的是这些信息：至少要有发布日期，公司和职位能让另外两条规则查得了。',
             'Each line starts with the link; after it, separated by " | ", what the posting says: company:, title:, posted: (a date or "N days ago") and live: (what a liveness check found; ghost-check.mjs --live writes it). These are what the rules read: give at least the posting date; company and title let two more rules look.')}</p>
-          <p className="hint">{T('例子：', 'Example: ')}<span className="mono ghost-ev">https://www.linkedin.com/jobs/view/4000000002 | company: Larkspur Mutual | title: Claims Analyst | posted: 52 days ago</span>{T(' → 「大概率不在招」：发布超过 30 天，而且只在招聘网站上。', ' → “probably not hiring”: posted more than 30 days ago, and only on a job board.')}</p>
+          <p className="hint">{T('例子：', 'Example: ')}<span className="mono ghost-ev">https://www.linkedin.com/jobs/view/4000000002 | company: Larkspur Mutual | title: Claims Analyst | posted: 52 days ago</span>{T(' → 「大概率不在招」：发布超过 30 天，而且只在招聘网站上。', ' → “probably not hiring”: posted more than 30 days ago, and only on a job board.')}</p></details>
           <div className="btn-row ghost-acts">
             <Btn variant="primary" onClick={() => run(text, isSample)} disabled={!text.trim()}>{T('检查','Check')}</Btn>
             <Btn onClick={() => { setText(GhostFlags.SAMPLE); run(GhostFlags.SAMPLE, true); }}>{T('试试 20 条示例链接','Try 20 sample links')}</Btn>
             {text && <Btn variant="ghost" onClick={() => { setText(''); ghostDraft = ''; setResults(null); }}>{T('清空','Clear')}</Btn>}
-          </div>
+          </div>{old}
         </div>
         {results && (
           <div className="card" aria-live="polite">
@@ -3716,8 +3720,8 @@ function GhostTab({ eyebrow }) {
             </ol>
           </div>
         )}
-        <div className="card">
-          <h2>{T('它查什么，查不了什么','What it checks, and what it can’t know')}</h2>
+        <details className="fold ghost-about">
+          <summary>{T('它查什么，查不了什么','What it checks, and what it can’t know')}</summary>
           <ul className="ghost-rules">
             <li>{T('存活：职位页面说已关闭或已下架 → 直接判「大概率不在招」。页面还在不代表真在招。',
                    'Liveness: the posting’s page says it is closed or gone → “probably not hiring” on its own. A page that is still up proves nothing.')}</li>
@@ -3727,7 +3731,7 @@ function GhostTab({ eyebrow }) {
           </ul>
           <p className="hint">{T('存活单独一条就够；另外三条中了两条 →「大概率不在招」，中一条 →「先核实」。它不知道雇主心里怎么想、岗位是不是内定、招聘网站的日期准不准；这个页面也不会去打开链接（浏览器不允许读别的网站）——要查存活，在本机运行 node ghost-check.mjs 链接.txt --live，把它输出的行贴回来。',
             'Liveness alone is enough; two of the other three → “probably not hiring”, one → “check first”. It cannot know what the employer intends, whether the role is already promised to someone, or whether a job board’s date is right; and this page never opens the links (a browser page may not read other sites). To check liveness, run node ghost-check.mjs links.txt --live on your computer and paste the lines it prints back here.')}</p>
-        </div>
+        </details>
       </div>
     </>
   );
@@ -3931,8 +3935,8 @@ function App() {
         <nav className="desktop-nav" aria-label={T('页面','Sections')}>{PLACES.map(navLink)}</nav>
         {DEMO?<div id="job-save-status" className="demo-save">{T('示例','Demo')}</div>:<JobSaveStatus loading={!loaded||sharedLoading||desk.loading}/>}
         <HeaderMenu className="region-menu" onOpen={readRegionCounts} label={rName(REGION_BY[region])}>
-          {REGIONS.filter(r=>regionCounts[r.id]!==0).map(r=><button role="menuitem" key={r.id} onClick={()=>setRegion(r.id)}>{rName(r)}<span>{regionCounts[r.id]??'…'}</span></button>)}
-          {REGIONS.some(r=>regionCounts[r.id]===0)&&<p>{T('还没有申请','No applications yet')}</p>}{REGIONS.filter(r=>regionCounts[r.id]===0).map(r=><button role="menuitem" key={r.id} onClick={()=>setRegion(r.id)}>{rName(r)}<span>0</span></button>)}
+          {REGIONS.filter(r=>regionCounts[r.id]!==0).map(r=><button role="menuitem" key={r.id} aria-current={r.id===region?'true':undefined} onClick={()=>setRegion(r.id)}>{rName(r)}<span>{regionCounts[r.id]??'…'}</span></button>)}
+          {REGIONS.some(r=>regionCounts[r.id]===0)&&<p>{T('还没有申请','No applications yet')}</p>}{REGIONS.filter(r=>regionCounts[r.id]===0).map(r=><button role="menuitem" key={r.id} aria-current={r.id===region?'true':undefined} onClick={()=>setRegion(r.id)}>{rName(r)}<span className="sr-only">0</span></button>)}
         </HeaderMenu>
         <span data-settings-slot=""><button type="button" className="btn btn-ghost btn-icon suite-gear" id="nl-settings-button" onClick={e=>openSettings(e.currentTarget)} ref={node=>{gearRef.current=node;if(node)window.SuiteHeaderEntry?.mount(node);}} aria-haspopup="dialog" aria-label="Settings / 设置" aria-keyshortcuts="Meta+, Control+," title="Settings / 设置 (⌘,)">{GEAR}</button></span>
       </header>
@@ -3985,7 +3989,7 @@ function App() {
         </main>
       </div>
 
-      <footer className="honest"><span>ApplyLedger</span><a href="https://github.com/NickkkLian/Job-Tracker" rel="noopener">{T('源码','Source')}</a><button onClick={()=>go('about')}>{T('了解原理','How it works')}</button><span>{T('职位描述的提取结果请自行核对。','Check fields extracted from job descriptions.')}</span></footer>
+      <footer className="honest"><span>ApplyLedger</span><a href="https://github.com/NickkkLian/Job-Tracker" rel="noopener">{T('源码','Source')}</a><button onClick={()=>go('about')}>{T('了解原理','How it works')}</button></footer>
 
       {info && !saveErr && <div className="toasts"><div className="toast" role="status"><p>{info}</p></div></div>}
       {saveErr && (
