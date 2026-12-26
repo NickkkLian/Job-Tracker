@@ -155,10 +155,20 @@ function useSettingsDraft(dirty,name,value){
   useEffect(()=>{jobDrafts.set(id.current,Boolean(dirty));jobSaveStatus.draft(id.current,dirty);},[dirty]);
   useEffect(()=>()=>{if(name&&jobKept.has(id.current))return;jobDrafts.delete(id.current);jobSaveStatus.draft(id.current,false);},[]);
 }
-// the value a field shows follows the saved one when that changes, and not merely because the field appeared again
-function useFollow(saved,apply){
-  const last=useRef(saved);
-  useEffect(()=>{if(last.current===saved)return;last.current=saved;apply(saved);},[saved]);
+// A draft of a saved field is the pair {base: what the field held when he began to type, mine: what he typed}. A field
+// he has not typed in is in no draft and shows the saved value.
+const plain=v=>v??'';
+const sameText=(a,b)=>SafeMerge.same(plain(a),plain(b));
+const typedIn=(pair,mine,saved)=>({base:pair?pair.base:plain(saved),mine});
+const unsaved=(pair,saved)=>Boolean(pair)&&!sameText(pair.mine,pair.base)&&!sameText(pair.mine,saved);
+const stillTyped=(fields,savedOf)=>Object.fromEntries(Object.entries(fields).filter(([k,p])=>unsaved(p,savedOf(k))));
+const typedSince=(pair,sent)=>pair&&!sameText(pair.mine,sent)?{base:sent,mine:pair.mine}:null;   // what is left of a draft after a save
+// Before typing is written: where the saved value has moved on since he began, he is asked the question a save asks when
+// the file was changed elsewhere. Answers with what to write; a field where he keeps the saved version is left out.
+async function settle(path,label,fields,savedOf){
+  const moved=Object.keys(fields).filter(k=>!sameText(fields[k].base,savedOf(k))&&!sameText(fields[k].mine,savedOf(k)));
+  const keep=moved.length?await SafeMerge.ask(moved.map(k=>({path:[path,...(label?[{id:label,label}]:[]),k],theirs:savedOf(k),ours:fields[k].mine})),T):'mine';
+  return Object.fromEntries(Object.keys(fields).filter(k=>keep==='mine'||!moved.includes(k)).map(k=>[k,fields[k].mine]));
 }
 window.addEventListener('beforeunload',e=>{if(!DEMO&&jobKept.size){e.preventDefault();e.returnValue='';}});
 function initializeJobConnection(){
@@ -1533,18 +1543,27 @@ function ProfileTab({ sections, updateSections, formatting, setFormatting, gloss
   const [showTpl, setShowTpl] = useState(false);
   const [was] = useState(()=>keptDraft('profile'));
   const [expandedId, setExpandedId] = useState(was?.expandedId??null);
-  const [editingId, setEditingId]   = useState(was?.editingId??null);
+  const [editingId, setEditingId]   = useState(was?.editName!==was?.nameBase?was?.editingId??null:null);
   const [editName, setEditName]     = useState(was?.editName??'');
+  const [nameBase, setNameBase]     = useState(was?.nameBase??'');
   const [saving, setSaving]         = useState(false);
   const [saved, setSaved]           = useState(false);
   const [dirty, setDirty]           = useState(Boolean(was?.dirty));   // section edits live on this page until Save all writes them
-  const [fmtDraft, setFmtDraft]     = useState(was?.fmtDraft??(formatting || ''));
-  const [glsDraft, setGlsDraft]     = useState(was?.glsDraft??(glossary || ''));
-  useSettingsDraft(dirty||fmtDraft!==(formatting||'')||glsDraft!==(glossary||'')||editingId!==null,'profile',{dirty,fmtDraft,glsDraft,editingId,editName,expandedId});
+  const [fmt, setFmt]               = useState(was?.fmt??null);   // {base, mine} once typed
+  const [gls, setGls]               = useState(was?.gls??null);
+  const fmtDraft = fmt ? fmt.mine : formatting || '', glsDraft = gls ? gls.mine : glossary || '';
+  const setFmtDraft = v => setFmt(p => typedIn(p, v, formatting)), setGlsDraft = v => setGls(p => typedIn(p, v, glossary));
+  const renaming = editingId !== null && editName !== nameBase;
+  useSettingsDraft(dirty||unsaved(fmt,formatting)||unsaved(gls,glossary)||renaming,'profile',
+    {dirty,fmt:unsaved(fmt,formatting)?fmt:null,gls:unsaved(gls,glossary)?gls:null,editingId,editName,nameBase,expandedId});
 
   // keep the drafts in step when the saved values change from outside (first load)
-  useFollow(formatting, v => setFmtDraft(v || ''));
-  useFollow(glossary,   v => setGlsDraft(v || ''));
+  const saveShared = (key, pair, saved, setSaved, setPair) => HubSettingsRuntime.track(async () => {
+    const sent = pair ? pair.mine : saved || '';
+    if (pair && !(key in await settle(keyToPath(key), '', {[key]: pair}, () => saved))) { setPair(null); return; }
+    setSaved(sent); await saveText(key, sent);
+    setPair(p => typedSince(p, sent));
+  });
 
   const local = next => { updateSections(next, false); setDirty(true); };   // false = not written to GitHub yet
   const handleUpload = (text, filename) => {
@@ -1554,7 +1573,7 @@ function ProfileTab({ sections, updateSections, formatting, setFormatting, gloss
   const handleAddManual = () => {
     const section = { id: newId(), name: T('新的一节','New section'), content: '', source: 'manual', addedAt: new Date().toISOString() };
     local([...sections, section]);
-    setExpandedId(section.id); setEditingId(section.id); setEditName(section.name);
+    setExpandedId(section.id); setEditingId(section.id); setEditName(section.name); setNameBase(section.name);
   };
   const insertSection = (name, content) => local([...sections, { id:newId(), name, content, source:'template', addedAt:new Date().toISOString() }]);
   const insertStarter = () => {
@@ -1567,15 +1586,18 @@ function ProfileTab({ sections, updateSections, formatting, setFormatting, gloss
     local(sections.filter(s => s.id !== id));
   };
   const handleContentChange = (id, val) => local(sections.map(s => s.id === id ? {...s, content: val} : s));
-  const startRename = s => { setEditingId(s.id); setEditName(s.name); };
-  const commitRename = id => {
-    if (editName.trim()) local(sections.map(s => s.id === id ? {...s, name: editName.trim()} : s));
+  const startRename = s => { setEditingId(s.id); setEditName(s.name); setNameBase(s.name); };
+  const commitRename = async id => {
+    const name = editName.trim(), now = sections.find(s => s.id === id)?.name;
     setEditingId(null);
+    if (!name || editName === nameBase) return;
+    if (now !== nameBase && now !== name && !('name' in await settle(PATHS.resumeSections, now, {name: {base: nameBase, mine: name}}, () => now))) return;
+    local(sections.map(s => s.id === id ? {...s, name} : s));
   };
   const handleSaveAll = async () => {return HubSettingsRuntime.track(async()=>{/* settings workflow */
     setSaving(true);
     await updateSections(sections, true);   // true = written to GitHub
-    const left=keptDraft('profile');if(left){left.dirty=false;if(left.fmtDraft===(formatting||'')&&left.glsDraft===(glossary||'')&&left.editingId===null)dropDraft('profile');}
+    const left=keptDraft('profile');if(left){left.dirty=false;if(!left.fmt&&!left.gls&&left.editingId===null)dropDraft('profile');}
     setSaving(false); setDirty(false); setSaved(true); setTimeout(() => setSaved(false), 1500);
   });};
 
@@ -1665,7 +1687,7 @@ function ProfileTab({ sections, updateSections, formatting, setFormatting, gloss
             <p className="hint" role="status">{!glsN ? T('还没有词条——人名等译法由 Claude 自己判断。','No entries yet — Claude uses its own judgement for names.')
               : glsSavedNow ? T(`${glsN} 条——每条翻译提示词都会带上`, `${glsN} ${glsN === 1 ? 'entry' : 'entries'} — added to every translate prompt`)
               : T(`${glsN} 条，还没保存`, `${glsN} ${glsN === 1 ? 'entry' : 'entries'}, not saved yet`)}</p>
-            <Btn onClick={async () => {return HubSettingsRuntime.track(async()=>{/* settings workflow */ setGlossary(glsDraft); await saveText('glossary', glsDraft); });}}>{T('保存词汇表','Save glossary')}</Btn>
+            <Btn onClick={() => saveShared('glossary', gls, glossary, setGlossary, setGls)}>{T('保存词汇表','Save glossary')}</Btn>
           </div>
         </section>
 
@@ -1680,7 +1702,7 @@ function ProfileTab({ sections, updateSections, formatting, setFormatting, gloss
             <p className="hint" role="status">{!fmtN ? T('还没有规则——Claude 用它默认的排版。','No rules yet — Claude uses its default layout.')
               : fmtSavedNow ? T(`${fmtN} 条规则——每条定制简历提示词都会带上`, `${fmtN} ${fmtN === 1 ? 'rule' : 'rules'} — included in every tailored-resume prompt`)
               : T(`${fmtN} 条规则，还没保存`, `${fmtN} ${fmtN === 1 ? 'rule' : 'rules'}, not saved yet`)}</p>
-            <Btn onClick={async () => {return HubSettingsRuntime.track(async()=>{/* settings workflow */ setFormatting(fmtDraft); await saveText('formatting', fmtDraft); });}}>{T('保存规则','Save rules')}</Btn>
+            <Btn onClick={() => saveShared('formatting', fmt, formatting, setFormatting, setFmt)}>{T('保存规则','Save rules')}</Btn>
           </div>
         </section>
 
@@ -2528,35 +2550,45 @@ function PdfUploadField({ label, pdfKey }) {
 function JobDetail({ region, job, resumeDb, formatting, glossary, library, jobs, setJobs, onBack, onOpenProfile, desk, kit }) {
   const draftName=`job:${region}:${job.id}`,[was]=useState(()=>keptDraft(draftName));
   const [editing, setEditing] = useState(()=>Boolean(was?.editing));
-  const [form, setForm]       = useState(()=>({...job,...was?.changes}));
+  const [typed, setTyped]     = useState(()=>was?.fields||{});   // per field {base, mine}
+  const form={...job,...Object.fromEntries(Object.entries(typed).map(([k,p])=>[k,p.mine]))},latest=useRef(typed);latest.current=typed;
   const [saving, setSaving]   = useState(false);
   const [notesSaved, setNotesSaved] = useState(false);
   const [part, setPart]       = useState(was?'notes':'');
-  const openedWith=useRef(SafeMerge.snapshot(job)),latestForm=useRef(form);latestForm.current=form;
-  const notesDirty=(form.notes||'')!==(job.notes||''),editDirty=editing&&!SafeMerge.same(form,job);
-  useSettingsDraft(editDirty||notesDirty,draftName,{editing:editDirty,
-    changes:{...(editDirty?SafeMerge.formChanges(openedWith.current,SafeMerge.snapshot(form)):{}),...(notesDirty?{notes:form.notes}:{})}});
+  const live=stillTyped(typed,k=>job[k]),editDirty=Object.keys(live).some(k=>k!=='notes');
+  useSettingsDraft(Object.keys(live).length>0,draftName,{editing:editDirty,fields:live});
   const h1 = useRef(null);
 
   useEffect(() => { window.scrollTo(0, 0); if (h1.current) h1.current.focus({preventScroll:true}); }, [job.id]);   // opening a job lands on its name
 
-  const set = (k,v) => setForm(f=>({...f,[k]:v}));
+  const set = (k,v) => setTyped(t=>({...t,[k]:typedIn(t[k],v,job[k])}));
+  // after a save, what was sent is no longer a draft, whichever version was kept; what was typed since stays one
+  const spent=sent=>setTyped(t=>Object.fromEntries(Object.entries(t).flatMap(([k,p])=>{const left=k in sent?typedSince(p,sent[k]):p;return left?[[k,left]]:[];})));
   const updateJob = async patch => {return HubSettingsRuntime.track(async()=>{/* settings workflow */
     const kit=desk?.kits.find(k=>k.jobRef?.region===region&&String(k.jobRef.id)===String(job.id));
     if(kit&&patch.status&&patch.status!==job.status)return desk.update(kit.id,r=>Ledger.progressForStatus(r,patch.status),{jobStatus:patch.status,jobPatch:patch});
     const change=patch.status&&patch.status!==job.status?{...patch,...Ledger.jobStatusPatch(job,patch.status)}:patch;
     const updated = jobs.map(j=>j.id===job.id?{...j,...change}:j); setJobs(updated);const saved=await saveJson(`${region}:jobs`, updated);return DEMO||!!saved;
   });};
+  const act=useRef(updateJob);act.current=updateJob;   // the list as it is once a question has been answered
+  const save=async fields=>{
+    const sent=Object.fromEntries(Object.entries(fields).map(([k,p])=>[k,p.mine]));
+    const write=await settle(keyToPath(`${region}:jobs`),[job.company,job.role].filter(Boolean).join(' — '),fields,k=>job[k]);
+    const patch=Object.fromEntries(Object.entries(write).filter(([k,v])=>!sameText(v,fields[k].base)));
+    if(Object.keys(fields).length&&!Object.keys(patch).length){spent(sent);return {sent};}
+    return await act.current(patch)?(spent(sent),{sent}):null;
+  };
+  const moreThan=sent=>Object.entries(latest.current).some(([k,p])=>!(k in sent)||!sameText(p.mine,sent[k]));
   const handleSaveAll = async () => HubSettingsRuntime.track(async()=>{
-    const sent=SafeMerge.snapshot(form),patch=SafeMerge.formChanges(openedWith.current,sent);
-    setSaving(true);const ok=await updateJob(patch);setSaving(false);
-    if(ok){openedWith.current={...openedWith.current,...patch};setEditing(!SafeMerge.same(sent,latestForm.current));if(SafeMerge.same(sent,latestForm.current))dropDraft(draftName);}
+    setSaving(true);const done=await save(latest.current);setSaving(false);
+    if(done){const more=moreThan(done.sent);setEditing(more);if(!more)dropDraft(draftName);}
   });
-  const cancelEdit = () => { setForm(f => ({ ...job, notes: f.notes })); setEditing(false); };
+  const cancelEdit = () => { setTyped(t => t.notes ? {notes:t.notes} : {}); setEditing(false); };
   const handleSaveNotes = async () => {return HubSettingsRuntime.track(async()=>{/* settings workflow */
-    const ok=await updateJob({ notes: form.notes });
-    if(ok){const left=keptDraft(draftName);if(left&&!left.editing&&left.changes.notes===form.notes)dropDraft(draftName);setNotesSaved(true); setTimeout(()=>setNotesSaved(false),1500);}
+    const done=latest.current.notes?await save({notes:latest.current.notes}):await act.current({notes:form.notes})&&{sent:{notes:form.notes}};
+    if(done){if(!moreThan(done.sent))dropDraft(draftName);setNotesSaved(true); setTimeout(()=>setNotesSaved(false),1500);}
   });};
+  const markStatus = status => { setTyped(({status:_,...rest}) => rest); updateJob({ status }); };
   const deleteJob = async () => HubSettingsRuntime.track(async()=>{
     if (!window.confirm(T('删除这条投递？它的定制简历和求职信 PDF 也会一起删除。','Delete this application? Its tailored resume and cover-letter PDFs are deleted too.'))) return;
     deletePdfLocal(`${region}:${job.id}:resume`);
@@ -2612,7 +2644,7 @@ function JobDetail({ region, job, resumeDb, formatting, glossary, library, jobs,
             <p className="jh-role">{form.role || T('（无职位名）','(no title)')}</p>
             <p className="facts">{form.location && <span>{form.location}</span>}{form.salaryRange && <span>{form.salaryRange}</span>}{t && <span>{T(t.zh, t.en)}</span>}{cecShown() && teerOf(form.noc) && <span>TEER {teerOf(form.noc)}</span>}{ApplyKits.url(link) && <a href={link} target="_blank" rel="noreferrer">{T('招聘页面','Posting')} <Icon name="open" size={14}/></a>}</p>
             <div className="acts">
-              {!isSent && <Btn variant="primary" onClick={() => { set('status','applied'); updateJob({ status:'applied' }); }}>{T('标记已投递','Mark sent')}</Btn>}
+              {!isSent && <Btn variant="primary" onClick={() => markStatus('applied')}>{T('标记已投递','Mark sent')}</Btn>}
               {kit && <a className="btn" href={kitHref(kit)}>{T('打开投递材料包','Open the Apply kit')}</a>}
             </div>
           </header>
@@ -2642,7 +2674,7 @@ function JobDetail({ region, job, resumeDb, formatting, glossary, library, jobs,
               </section>
               {!editing ? (
                 <section className="sheet-facts" aria-labelledby="det-h">
-                  <div className="card-head"><h2 id="det-h">{T('详情','Details')}</h2><Btn onClick={() => {openedWith.current=SafeMerge.snapshot(job);setEditing(true);}}>{T('编辑详情','Edit details')}</Btn></div>
+                  <div className="card-head"><h2 id="det-h">{T('详情','Details')}</h2><Btn onClick={() => setEditing(true)}>{T('编辑详情','Edit details')}</Btn></div>
                   <dl className="kv4">{kv.filter(([, val]) => val && val !== dash && val !== `${dash} · ${dash}`).map(([k, val]) => <div key={k}><dt>{k}</dt><dd>{val}</dd></div>)}</dl>
                 </section>
               ) : (
@@ -2685,7 +2717,7 @@ function JobDetail({ region, job, resumeDb, formatting, glossary, library, jobs,
           <div className={`stamp${isSent ? '' : ' off'}`}><big>{!isSent ? T('未投出','Not sent') : proof ? T('已送达','Received') : T('已投出','Sent')}</big>{isSent && (stamp ? `${shortDay(stamp)} ${Book.timeOf(stamp)}` : T('没有记录日期','No date recorded'))}</div>
           {proof && <p className="proof-words">{proof}</p>}
           <h2>{T('进展','Where it stands')}</h2>
-          <div className="where" role="radiogroup" aria-label={T('状态','Status')}>{STATUSES.map(st => <button type="button" role="radio" key={st.id} data-status-set={st.id} aria-checked={form.status === st.id} onClick={() => { if (form.status === st.id) return; set('status', st.id); updateJob({ status: st.id }); }}>{stName(st)}</button>)}</div>
+          <div className="where" role="radiogroup" aria-label={T('状态','Status')}>{STATUSES.map(st => <button type="button" role="radio" key={st.id} data-status-set={st.id} aria-checked={form.status === st.id} onClick={() => { if (form.status === st.id) return; markStatus(st.id); }}>{stName(st)}</button>)}</div>
           {!!log.length && <><h2>{T('经过','What happened')}</h2><ul className="log">{log.map(([at, what], i) => <li key={i}><span>{shortDay(at)} {Book.timeOf(at)}</span>{what}</li>)}</ul></>}
         </aside>
       </div>

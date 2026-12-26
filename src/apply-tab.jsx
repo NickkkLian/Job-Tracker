@@ -24,13 +24,19 @@ function KitCopy({id,label,value,onCopied,paper=false,initialCopied=false}) {
 function KitAnswer({kit,answer,record,busy,update,onCopied,copied}) {
   const saved=kitAnswerText(answer,record);
   const draftName=`kit:${kit.id}:answer:${answer.id}`;
-  const [draft,setDraft]=useState(()=>keptDraft(draftName)??saved);
-  useSettingsDraft(draft!==saved,draftName,draft);
-  useFollow(saved,setDraft);
+  const [pair,setPair]=useState(()=>keptDraft(draftName)??null);
+  const draft=pair?pair.mine:saved,setDraft=value=>setPair(p=>typedIn(p,value,saved));
+  useSettingsDraft(unsaved(pair,saved),draftName,pair);
+  const saveAnswer=async()=>{
+    const sent=draft;
+    if(pair&&answer.id in await settle(ApplyKits.progressPath,`${kit.company} — ${kitLabel(answer.label)}`,{[answer.id]:pair},()=>saved)
+      &&!await update(kit.id,r=>({...r,answers:{...r.answers,[answer.id]:sent}})))return;
+    dropDraft(draftName);setPair(p=>typedSince(p,sent));
+  };
   const id=`answer-${kit.id}-${answer.id}`;
   return <div className={`kit-answer ${saved.length<=64&&!saved.includes('\n')?'short-answer':'long-answer'}${saved.length<=16&&!saved.includes('\n')&&!answer.editable?' brief-answer':''}${copied?' is-copied':''}`} id={`row-${id}`} tabIndex={-1} data-answer={answer.id} data-copied={copied?'true':undefined}>
     <KitCopy id={id} label={kitLabel(answer.label)} value={saved} onCopied={onCopied} initialCopied={copied}/>
-    {answer.editable&&<div className="kit-personal"><label className="sr-only" htmlFor={`${id}-edit`}>{kitLabel(answer.label)}</label><input id={`${id}-edit`} value={draft} placeholder={kitLabel(answer.prompt)} onChange={e=>setDraft(e.target.value)} disabled={busy}/><button className="btn" disabled={busy||!draft.trim()||draft===saved} onClick={async()=>{if(await update(kit.id,r=>({...r,answers:{...r.answers,[answer.id]:draft}})))dropDraft(draftName);}}>{T('保存答案','Save answer')}</button></div>}
+    {answer.editable&&<div className="kit-personal"><label className="sr-only" htmlFor={`${id}-edit`}>{kitLabel(answer.label)}</label><input id={`${id}-edit`} value={draft} placeholder={kitLabel(answer.prompt)} onChange={e=>setDraft(e.target.value)} disabled={busy}/><button className="btn" disabled={busy||!draft.trim()||draft===saved} onClick={saveAnswer}>{T('保存答案','Save answer')}</button></div>}
     {answer.note&&<p className="hint">{kitLabel(answer.note)}</p>}
   </div>;
 }
@@ -42,19 +48,28 @@ function kitOutcomeLabel(value) {
 function KitOutcome({ kit, record, busy, update }) {
   const saved=record.outcome || '', savedDate=record.outcomeDate || '', savedNote=record.outcomeNote || '';
   const draftName=`kit:${kit.id}:outcome`,[was]=useState(()=>keptDraft(draftName));
-  const [outcome,setOutcome]=useState(was?.outcome??saved), [date,setDate]=useState(was?.date??(savedDate || localISO(new Date()))), [note,setNote]=useState(was?.note??savedNote);
+  const [fields,setFields]=useState(()=>was??{}),of={outcome:saved,date:savedDate,note:savedNote},today=localISO(new Date());
+  const shown=k=>fields[k]?fields[k].mine:k==='date'?savedDate||today:of[k],outcome=shown('outcome'),date=shown('date'),note=shown('note');
+  const put=k=>value=>setFields(f=>({...f,[k]:typedIn(f[k],value,of[k])})),setOutcome=put('outcome'),setDate=put('date'),setNote=put('note');
   const dirty=outcome!==saved || (!!outcome && (date!==savedDate || note!==savedNote));
-  useSettingsDraft(dirty,draftName,{outcome,date,note});
-  useFollow(JSON.stringify([saved,savedDate,savedNote]), () => {setOutcome(saved);setDate(savedDate || localISO(new Date()));setNote(savedNote);});
+  const live=stillTyped(fields,k=>of[k]);
+  useSettingsDraft(Object.keys(live).length>0,draftName,live);
+  const saveOutcome=async()=>{
+    const write=await settle(ApplyKits.progressPath,kit.company,fields,k=>of[k]);
+    const value=k=>k in write?write[k]:k==='date'?savedDate||today:of[k];
+    if((Object.keys(write).length||!Object.keys(fields).length)&&value('outcome')
+      &&!await update(kit.id,r => ApplyKits.setOutcome(r,value('outcome'),value('date')||today,value('note'))))return;
+    dropDraft(draftName);setFields({});
+  };
   return <div className="kit-result">
     <div className="kit-result-line"><b>{T('申请结果','Application outcome')}</b><span>{saved ? kitOutcomeLabel(saved) : T('尚无结果','No outcome yet')}{savedDate && ` · ${savedDate}`}</span></div>
     {saved && savedNote && <p className="kit-result-note">{savedNote}</p>}
     <details className="kit-outcome-editor" open={was?true:undefined}><summary>{saved ? T('更改结果','Edit outcome') : T('记录结果','Record outcome')}</summary>
-      <form className="kit-outcome-form" onSubmit={async e => {e.preventDefault();if(outcome&&await update(kit.id,r => ApplyKits.setOutcome(r,outcome,date,note)))dropDraft(draftName);}}>
+      <form className="kit-outcome-form" onSubmit={e => {e.preventDefault();if(outcome) saveOutcome();}}>
         <label htmlFor={`outcome-${kit.id}`}>{T('结果','Outcome')}<select id={`outcome-${kit.id}`} value={outcome} required disabled={busy} onChange={e=>setOutcome(e.target.value)}><option value="" disabled>{T('选择结果','Choose outcome')}</option>{ApplyKits.outcomes.map(value => <option key={value} value={value}>{kitOutcomeLabel(value)}</option>)}</select></label>
         <label htmlFor={`outcome-date-${kit.id}`}>{T('日期','Date')}<input id={`outcome-date-${kit.id}`} type="date" required value={date} disabled={busy} onChange={e=>setDate(e.target.value)}/></label>
         <label className="kit-outcome-note" htmlFor={`outcome-note-${kit.id}`}>{T('简短备注（可选）','Short note (optional)')}<textarea id={`outcome-note-${kit.id}`} rows={2} maxLength={500} value={note} disabled={busy} onChange={e=>setNote(e.target.value)}/></label>
-        <div className="acts"><button type="submit" className="btn btn-primary" data-save-outcome={kit.id} disabled={busy || !outcome || !date || !dirty}>{busy ? T('保存中…','Saving…') : T('保存结果','Save outcome')}</button>{saved && <button type="button" className="btn" data-clear-outcome={kit.id} disabled={busy} onClick={()=>update(kit.id,r=>ApplyKits.setOutcome(r,''))}>{T('清除结果','Clear outcome')}</button>}</div>
+        <div className="acts"><button type="submit" className="btn btn-primary" data-save-outcome={kit.id} disabled={busy || !outcome || !date || !dirty}>{busy ? T('保存中…','Saving…') : T('保存结果','Save outcome')}</button>{saved && <button type="button" className="btn" data-clear-outcome={kit.id} disabled={busy} onClick={async()=>{if(await update(kit.id,r=>ApplyKits.setOutcome(r,''))){dropDraft(draftName);setFields({});}}}>{T('清除结果','Clear outcome')}</button>}</div>
       </form>
     </details>
   </div>;

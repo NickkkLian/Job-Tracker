@@ -10,7 +10,8 @@ const {testPage}=await import(pathToFileURL(path.join(harness,'page.mjs')));
 const root=fileURLToPath(new URL('../',import.meta.url)),FILE='data/canada_jobs.json';
 const job=(id,extra)=>({id,dateAdded:new Date().toISOString(),status:'interested',priority:'T1',company:`Example ${id}`,role:'Office Coordinator',location:'Vancouver, BC',salaryRange:'$50k',notes:'',...extra});
 const seed={[FILE]:[job('a'),job('b')],'data/usa_jobs.json':[job('u')],'data/resumeSections.json':[],'data/library.json':[],
- 'data/apply-kits.json':[{id:'k',company:'Example Kit',role:'Clerk',postingUrl:'https://example.com/job',resume:{path:'data/apply-kits/k/resume.pdf'},answers:[{id:'why',label:'Why here',editable:true}],steps:['Read it'],actions:[]}],
+ 'data/apply-kits.json':[{id:'k',company:'Example Kit',role:'Clerk',postingUrl:'https://example.com/job',resume:{path:'data/apply-kits/k/resume.pdf'},answers:[{id:'why',label:'Why here',editable:true}],steps:['Read it'],actions:[]},
+  {id:'m',company:'Example Other Kit',role:'Clerk Two',postingUrl:'https://example.com/job',resume:{path:'data/apply-kits/m/resume.pdf'},answers:[{id:'why',label:'Why here',editable:true}],steps:['Read it'],actions:[]}],
  'data/apply-kit-progress.json':[]};
 let made=0,passed=0,failed=0;const browser=await launch();
 async function scenario(name,width,fn){let p;try{
@@ -28,6 +29,7 @@ const type=async(p,sel,value)=>{await there(p,sel);await p.eval(`(()=>{const e=d
 const value=async(p,sel)=>{await there(p,sel);return p.eval(`document.querySelector(${q(sel)}).value`);};
 const header=p=>p.eval("document.querySelector('#job-save-status [role=status]').textContent");
 const asks=p=>p.eval("(()=>{const e=new Event('beforeunload',{cancelable:true});dispatchEvent(e);return e.defaultPrevented})()");
+const free="(()=>{const e=new Event('beforeunload',{cancelable:true});dispatchEvent(e);return !e.defaultPrevented})()";   // nothing is kept: leaving does not ask
 const writes=p=>p.eval("__gh.log.filter(r=>['PUT','PATCH','POST','DELETE'].includes(r.method)).length");
 const place=(p,id,bar='header')=>click(p,`${bar} a[data-place=${id}]`);
 const region=async(p,name)=>{await click(p,'.region-menu>summary');await p.eval(`[...document.querySelectorAll('.region-menu [role=menuitem]')].find(b=>b.textContent.startsWith(${q(name)})).click()`);};
@@ -47,7 +49,7 @@ try{
   await record(p,'a');await click(p,'#jt-notes');assert.equal(await value(p,'#ed-salaryRange'),'$61k');assert.equal(await value(p,'#det-notes'),'half a note');
   assert.equal(await writes(p),0);
   await press(p,'Cancel','#jp-notes');await press(p,'Save notes');await p.until(`__gh.json('${FILE}').find(j=>j.id==='a').notes==='half a note'`,6000);
-  await p.until("!/finish editing/.test(document.querySelector('#job-save-status').textContent)",6000);assert.equal(await asks(p),false);
+  await p.until(free,6000);await p.until("!/finish editing/.test(document.querySelector('#job-save-status').textContent)",6000);
   assert.equal(await p.eval(`__gh.json('${FILE}').find(j=>j.id==='a').salaryRange`),'$50k');
  });
  await scenario('on a phone, the bottom bar and browser back keep a half-written note',390,async p=>{
@@ -82,6 +84,53 @@ try{
   assert.equal(await p.eval("[...document.querySelectorAll('#main button')].find(b=>b.textContent.trim()==='Save all').disabled"),false);
   await sub('diagnosis');await type(p,'.el-add input','a new strength');await place(p,'insights');await there(p,'.month-figures');await place(p,'apply');await sub('diagnosis');
   assert.equal(await value(p,'.el-add input'),'a new strength');assert.equal(await writes(p),0);assert.equal(await asks(p),true);
+ });
+ // A draft whose saved value has moved on elsewhere: it is still shown, and saving asks the question a save asks.
+ const PROGRESS='data/apply-kit-progress.json';
+ const elsewhere=(p,file,change)=>p.eval(`__gh.outside(${q(file)},r=>{${change}})`);
+ const rec=p=>p.eval(`__gh.json('${FILE}').find(j=>j.id==='a')`);
+ // (pressed by script: the list still moves after a record changes its group, and a pointer can land on the neighbour)
+ const shownRecord=async(p,id)=>{const row=`li.job[data-job=${id}] .job-open`;await there(p,'.application-list');if(!await p.eval(`!!document.querySelector('${row}')`))await p.eval("document.querySelector('[data-scope=saved]').click()");await there(p,row);await p.eval(`document.querySelector('${row}').click()`);await p.until(`document.querySelector('#job-sheet-title')?.textContent==='Example ${id}'`,6000);};
+ const answer=async(p,choice)=>{await there(p,'[role=dialog] [data-choice]');await p.eval(`document.querySelector('[role=dialog] [data-choice=${choice}]').click()`);await p.until("!document.querySelector('[role=dialog] [data-choice]')");};
+ const saved=(p,sel,v)=>p.until(`document.querySelector(${q(sel)})?.value===${q(v)}`,6000);
+ const quiet=p=>p.until("!/finish editing/.test(document.querySelector('#job-save-status').textContent)",6000);
+ // another record's status is saved on the page, which brings the other device's change into the page
+ const mergeThroughB=async p=>{await shownRecord(p,'b');await click(p,'[data-status-set=applied]');await p.until(`__gh.json('${FILE}').find(j=>j.id==='b').status==='applied'`,6000);await click(p,'.job-detail-sheet .back-link');};
+ await scenario('a note kept while another save brought in a change asks before it writes; the saved version can be kept',1440,async p=>{
+  await record(p,'a');await click(p,'#jt-notes');await type(p,'#det-notes','mine');await click(p,'.job-detail-sheet .back-link');
+  await elsewhere(p,FILE,"r.find(j=>j.id==='a').notes='theirs'");await mergeThroughB(p);
+  await shownRecord(p,'a');assert.equal(await value(p,'#det-notes'),'mine');await press(p,'Save notes');await there(p,'[role=dialog] [data-choice]');
+  assert.equal((await rec(p)).notes,'theirs');await answer(p,'theirs');await saved(p,'#det-notes','theirs');assert.equal((await rec(p)).notes,'theirs');await p.until(free,6000);await quiet(p);
+ });
+ await scenario('details kept over a region switch ask about the moved field only, and an untyped field follows the file',1440,async p=>{
+  await record(p,'a');await click(p,'#jt-notes');await press(p,'Edit details');await type(p,'#ed-salaryRange','$mine');
+  await elsewhere(p,FILE,"const a=r.find(j=>j.id==='a');a.salaryRange='$theirs';a.notes='second device'");
+  await region(p,'United States');await there(p,'li.job[data-job=u]');await region(p,'Canada');await shownRecord(p,'a');
+  assert.deepEqual([await value(p,'#ed-salaryRange'),await value(p,'#det-notes')],['$mine','second device']);
+  await press(p,'Save changes');await answer(p,'mine');await p.until(`__gh.json('${FILE}').find(j=>j.id==='a').salaryRange==='$mine'`,6000);
+  assert.equal((await rec(p)).notes,'second device');await quiet(p);
+ });
+ await scenario('a field nobody typed in shows the saved value and is never written back old',1440,async p=>{
+  await record(p,'a');await elsewhere(p,FILE,"r.find(j=>j.id==='a').notes='theirs'");
+  await click(p,'[data-status-set=applied]');await p.until(`__gh.json('${FILE}').find(j=>j.id==='a').status==='applied'`,6000);
+  await click(p,'#jt-notes');await saved(p,'#det-notes','theirs');await click(p,'.job-detail-sheet .back-link');
+  if(!await p.eval("!!document.querySelector('li.job[data-job=a] .job-open')"))await click(p,'[data-scope=sent]');
+  await record(p,'a');await click(p,'#jt-notes');assert.equal(await value(p,'#det-notes'),'theirs');assert.equal(await asks(p),false);
+  await press(p,'Edit details');await type(p,'#ed-salaryRange','$60k');await press(p,'Save changes');
+  await p.until(`__gh.json('${FILE}').find(j=>j.id==='a').salaryRange==='$60k'`,6000);
+  assert.equal((await rec(p)).notes,'theirs');assert.equal(await p.eval("!!document.querySelector('[role=dialog] [data-choice]')"),false);
+ });
+ await scenario('a kit answer and an outcome note kept over another kit save ask before they write',1440,async p=>{
+  const kit=async id=>{await p.eval(`location.hash='#apply/${id}'`);await there(p,`.kit-page[data-kit=${id}]`);await p.eval("document.querySelectorAll('.kit-page details').forEach(d=>d.open=true)");};
+  await kit('k');await type(p,'#answer-k-why-edit','first');await press(p,'Save answer');await p.until(`__gh.json('${PROGRESS}')[0]?.answers?.why==='first'`,6000);
+  await type(p,'#answer-k-why-edit','mine');await type(p,'#outcome-k','declined');await type(p,'#outcome-note-k','my reason');
+  await kit('m');await elsewhere(p,PROGRESS,"const k=r.find(x=>x.id==='k');k.answers.why='theirs';k.outcome='declined';k.outcomeDate='2026-01-05';k.outcomeNote='their reason'");
+  await type(p,'#answer-m-why-edit','x');await press(p,'Save answer');await p.until(`__gh.json('${PROGRESS}').some(r=>r.id==='m')`,6000);
+  await kit('k');assert.deepEqual([await value(p,'#answer-k-why-edit'),await value(p,'#outcome-note-k')],['mine','my reason']);
+  const k=()=>p.eval(`__gh.json('${PROGRESS}').find(r=>r.id==='k')`);
+  await press(p,'Save answer');await answer(p,'theirs');await saved(p,'#answer-k-why-edit','theirs');assert.equal((await k()).answers.why,'theirs');
+  await click(p,'[data-save-outcome=k]');await answer(p,'mine');await p.until(`__gh.json('${PROGRESS}').find(r=>r.id==='k').outcomeNote==='my reason'`,6000);
+  assert.equal((await k()).answers.why,'theirs');
  });
 }finally{await browser.close();}
 console.log(`Drafts browser: ${passed} passed; ${failed} failed.`);process.exitCode=failed?1:0;

@@ -147,3 +147,5 @@ shows in each).
 
 What is typed in an answer, an outcome or a new step and not saved stays in the page's
 memory while other views are open, and leaving the page asks first.
+A kept answer or outcome remembers what the field held when typing began: if the saved
+value has changed elsewhere since, saving asks which version to keep.
