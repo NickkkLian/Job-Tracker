@@ -16,27 +16,30 @@ async function scenario(name,fn,options={}){let p;try{
  await fn(p);assert.deepEqual(p.errors,[]);console.log('PASS '+name);passed++;
  }catch(e){console.log('FAIL '+name+': '+e.stack);failed++;}finally{await p?.close();}}
 try{
- await scenario('Now opens by default and the handoff link focuses its exact step',async p=>{
-  assert.match(await p.eval("document.querySelector('h1').textContent"),/1 thing needs you/);
-  assert.ok(await p.eval("(()=>{const panel=document.querySelector('.waiting-desktop'),strip=panel.querySelector('.age-strip-button').getBoundingClientRect();return panel.checkVisibility()&&strip.bottom<innerHeight})()"));
+ // Now and Applications are one page: the answer cards lead the blue sheet, the hand-off step follows them
+ const toHandoff=async p=>{for(let i=0;i<4;i++){await p.key('j','j');if(await p.eval("document.activeElement.matches('[data-handoff-open]')"))return;}assert.fail('J never reached the hand-off card');};
+ await scenario('Today opens by default with the records beside the sheet and the handoff link focuses its exact step',async p=>{
+  assert.match(await p.eval("document.querySelector('h1').textContent"),/\d+ needs? you now/);
+  assert.ok(await p.eval("(()=>{const a=document.querySelector('.sheet').getBoundingClientRect(),b=document.querySelector('.records').getBoundingClientRect();return b.left>a.right})()"));
   await p.size(390,844);
-  assert.equal(await p.eval("document.querySelector('.waiting-desktop').checkVisibility()"),false);
-  assert.equal(await p.eval("document.querySelector('.waiting-mobile').checkVisibility()"),false);
+  assert.ok(await p.eval("document.querySelector('.records').getBoundingClientRect().top>=document.querySelector('.sheet').getBoundingClientRect().bottom"));
+  assert.ok(await p.eval('document.documentElement.scrollWidth<=innerWidth'));
   await p.click('[data-handoff-open]');await p.until("document.querySelector('.kit-page')");
   assert.equal(await p.eval("document.activeElement.closest('[data-step]').dataset.step"),'robot-submit');
   await p.size(390,844);assert.ok(await p.eval("document.querySelector('.current-step .btn').getBoundingClientRect().bottom<innerHeight"));
   assert.ok(await p.eval('document.documentElement.scrollWidth<=innerWidth'));
  });
  await scenario('J K Enter and C use real controls and copied count remains after the tick animation',async p=>{
-  await p.key('j','j');assert.ok(await p.eval("document.activeElement.matches('[data-handoff-open]')"));
-  await p.key('k','k');await p.key('Enter','\r');await p.until("document.querySelector('.kit-page')");
+  await toHandoff(p);
+  await p.key('k','k');assert.ok(await p.eval("document.activeElement.matches('[data-card-open]:not([data-handoff-open])')"));
+  await p.key('j','j');await p.key('Enter','\r');await p.until("document.querySelector('.kit-page')");
   await p.eval("window.__copies=[];Object.defineProperty(navigator,'clipboard',{value:{writeText:async t=>__copies.push(t)},configurable:true});document.querySelector('.kit-answer').focus()");
   await p.key('c','c');await p.until('__copies.length===1');
   assert.match(await p.eval("document.querySelector('.materials-list .section-line').textContent"),/1 of 10 copied/);
   await p.eval('new Promise(r=>setTimeout(r,1700))');assert.ok(await p.eval("!!document.querySelector('.kit-answer [data-copy] svg path')"));
  });
  await scenario('D finishes the handoff, Undo restores it, H hides it until tomorrow',async p=>{
-  await p.key('j','j');await p.key('d','d');await p.until("document.querySelectorAll('[data-handoff]').length===0");
+  await toHandoff(p);await p.key('d','d');await p.until("document.querySelectorAll('[data-handoff]').length===0");
   await p.click('.desk-undo .btn');await p.until("document.querySelectorAll('[data-handoff]').length===1");
   await p.eval("document.querySelector('[data-handoff-open]').focus()");await p.key('h','h');await p.until("document.querySelectorAll('[data-handoff]').length===0");
   assert.ok(await p.eval("JSON.parse(localStorage.getItem('jobapp:snoozed'))['demo-handoff']>Date.now()"));
@@ -47,16 +50,18 @@ try{
   await p.key('End');assert.ok(await p.eval("document.activeElement.textContent.includes('Remote')"));
   await p.key('Escape');assert.ok(await p.eval("document.activeElement.matches('.region-menu>summary')"));
  });
- await scenario('No reply is folded, all seven statuses remain available and sheet Escape returns focus',async p=>{
+ // the grouped-by-stage list is gone: records are grouped by day, and "No reply" is a word on the row
+ await scenario('every sent record has a row, all seven statuses remain available and leaving an application returns focus',async p=>{
   await p.click('.desktop-nav a[href*=tracker]');await p.until("document.querySelector('.application-list')");
-  assert.equal(await p.eval("document.querySelector('[data-stage=quiet] .application-group').open"),false);
+  assert.equal(await p.eval("document.querySelectorAll('.application-list li.job').length"),await p.eval("Number(document.querySelector('[data-scope=sent] span').textContent)"));
+  assert.match(await p.eval("document.querySelector('.application-list').textContent"),/No reply/);
   assert.equal(await p.eval("new Set([document.querySelector('.job').dataset.status,...[...document.querySelector('.job').querySelectorAll('[data-move-status]')].map(n=>n.dataset.moveStatus)]).size"),7);
   const id=await p.eval("document.querySelector('.job-open').closest('[data-job]').dataset.job");
-  await p.click('.job-open');await p.until("document.querySelector('.job-detail-sheet dialog').open");await p.key('Escape');
-  await p.until("!document.querySelector('.job-detail-sheet')");assert.equal(await p.eval("document.activeElement.closest('[data-job]')?.dataset.job"),id);
+  await p.click('.job-open');await p.until("document.querySelector('.job-detail-sheet h1')===document.activeElement");await p.key('Escape');
+  await p.until("!document.querySelector('.job-detail-sheet')");await p.until(`document.activeElement.closest('[data-job]')?.dataset.job===${JSON.stringify(id)}`);
  });
  await scenario('saved-row check carries the added-date caveat and demo never writes',async p=>{
-  await p.click('.activity-panel>summary');await p.click('.saved-health .btn');await p.until("document.querySelector('#ghost-in')");
+  await p.click('[data-place=addjob]');await p.click('[data-sub=ghost]');await p.click('.saved-health .btn');await p.until("document.querySelector('#ghost-in')?.value");
   assert.match(await p.eval("document.querySelector('main').textContent"),/Added date used in place/);
   assert.match(await p.eval("document.querySelector('#ghost-in').value"),/date-source: added/);
   assert.equal(await p.eval("__gh.log.filter(r=>['PUT','PATCH','POST','DELETE'].includes(r.method)).length"),0);
@@ -88,7 +93,7 @@ try{
   assert.equal(await p.eval("fileHolders['data/canada_jobs.json'].get()[0].status"),'applied');
   assert.equal(await p.eval('__atomic[0].tree.length'),2);assert.equal(await p.eval('__atomic[0].body.force'),false);
   await p.click('.desktop-nav a[href*=tracker]');await p.until("document.querySelector('.job-move')");
-  await p.click('.job-move>summary');await p.click('[data-move-status=working]');await p.until("document.querySelector('[data-stage=working]')");
+  await p.click('.job-move>summary');await p.click('[data-move-status=working]');await p.until("document.querySelector('[data-job=linked-job][data-status=working]')");
   assert.ok(await p.eval("!!__gh.json('data/apply-kit-progress.json')[0].markedWorkingAt"));
   await p.eval("location.hash='#apply/linked'");await p.until("document.querySelector('.sent-line')?.textContent.includes('Working')");
  },atomicFixture);

@@ -1,0 +1,84 @@
+// The Today page: what the three optional fields (prepared, need, hold) do, that no edit loses them or any
+// field this app does not know, and that a long history folds. Invented records only.
+//   HARNESS_ROOT=/path/to/app-harness HARNESS_HTTP=1 HARNESS_OFFLINE=1 TMPDIR=/path/to/tmp node test/today.browser.mjs
+import fs from 'node:fs';
+import path from 'node:path';
+import assert from 'node:assert/strict';
+import {pathToFileURL,fileURLToPath} from 'node:url';
+const harness=process.env.HARNESS_ROOT;if(!harness)throw Error('Set HARNESS_ROOT to the existing app-harness');
+const {launch}=await import(pathToFileURL(path.join(harness,'cdp.mjs')));
+const {testPage}=await import(pathToFileURL(path.join(harness,'page.mjs')));
+const root=fileURLToPath(new URL('../',import.meta.url)),FILE='data/canada_jobs.json';
+const at=n=>{const d=new Date(Date.now()-n*864e5);d.setHours(12,0,0,0);return d.toISOString();};
+const day=n=>{const d=new Date(Date.now()-n*864e5);return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;};
+const job=(id,extra)=>({id,dateAdded:at(3),status:'interested',priority:'T1',company:`Example ${id}`,role:'Office Coordinator',location:'Vancouver, BC',notes:'',...extra});
+const jobs=[
+ job('ready',{prepared:day(1),need:'ready',applicationDeadline:day(-9),toolNote:{kept:[1,2]},salaryRange:'$50k'}),
+ job('account',{prepared:day(1),need:'account',applicationDeadline:day(-3),postingUrl:'https://example.com/careers'}),
+ job('odd',{prepared:day(1),need:'something-new'}),
+ job('held',{prepared:day(1),need:'account',hold:'Pays under the floor'}),
+ job('saved',{}),
+ job('was-ready',{status:'applied',appliedAt:at(1),prepared:day(2),need:'account',hold:'old reason'}),
+ ...Array.from({length:260},(_,i)=>job(`sent${i}`,{status:'applied',appliedAt:at(2+Math.floor(i/5))}))];
+const settings={'pha-config':{owner:'o',repo:'fixture',token:'fictional-only'},'jobapp:connection':{owner:'o',repo:'fixture',token:'fictional-only'},'pha-lang':'en'};
+const browser=await launch();let passed=0,failed=0;
+async function scenario(name,fn){let p;try{
+ const f=testPage(root,{seed:{[FILE]:jobs,'data/resumeSections.json':[],'data/library.json':[]},storage:settings});
+ const html=path.join(f.dir,'index.html');fs.writeFileSync(html,fs.readFileSync(html,'utf8').replace('<head>','<head><meta name="settings-host" content="same-origin-v1"><meta name="settings-manager" content="/?app=Job-Tracker#keys-and-connections">'));
+ p=await browser.open(f.url+'?tab=tracker',{width:1440,height:900});await p.until("document.querySelectorAll('.job-open').length>0",15000);
+ await fn(p);assert.deepEqual(p.errors,[]);console.log('PASS '+name);passed++;
+}catch(e){console.log('FAIL '+name+': '+e.stack);failed++;}finally{await p?.close();}}
+const count=(p,scope)=>p.eval(`Number(document.querySelector('[data-scope=${scope}] span').textContent)`);
+const open=async(p,scope)=>{await p.click(`[data-scope=${scope}]`);await p.until(`document.querySelector('.application-list').dataset.scope==='${scope}'`);};
+const ids=p=>p.eval("[...document.querySelectorAll('.application-list li.job')].map(e=>e.dataset.job).sort()");
+const stored=(p,id)=>p.eval(`__gh.json('${FILE}').find(j=>j.id==='${id}')`);
+const writes=p=>p.eval("__gh.log.filter(r=>['PUT','PATCH','POST','DELETE'].includes(r.method)).length");
+try{
+ await scenario('the three fields sort records into the four groups and opening the page writes nothing',async p=>{
+  assert.deepEqual([await count(p,'sent'),await count(p,'wait'),await count(p,'hold'),await count(p,'saved')],[261,3,1,1]);
+  await open(p,'wait');assert.deepEqual(await ids(p),['account','odd','ready']);
+  const text=await p.eval("document.querySelector('.application-list').textContent");
+  assert.match(text,/Needs an account/);assert.match(text,/Needs your check/);assert.match(text,/Ready to send/);
+  await open(p,'hold');assert.deepEqual(await ids(p),['held']);assert.match(await p.eval("document.querySelector('.application-list').textContent"),/Pays under the floor/);
+  await open(p,'saved');assert.deepEqual(await ids(p),['saved']);
+  // the sheet holds only what needs the person: not the ready, held or already sent ones
+  const sheet=await p.eval("document.querySelector('.sheet').textContent");
+  assert.match(sheet,/Example account/);assert.doesNotMatch(sheet,/Example (held|was-ready|ready)\b/);
+  assert.equal(await writes(p),0);
+ });
+ await scenario('a long history folds its older weeks and a fold opens on request',async p=>{
+  const folded=await p.eval("[...document.querySelectorAll('.application-list .gh[aria-expanded=false]')].length");
+  assert.ok(folded>0,'older weeks start folded');
+  const before=await p.eval("document.querySelectorAll('.application-list li.job').length");
+  assert.ok(before<261);
+  await p.eval("document.querySelector('.application-list .gh[aria-expanded=false]').click()");
+  await p.until(`document.querySelectorAll('.application-list li.job').length>${before}`);
+ });
+ await scenario('marking sent keeps every field, and the record then counts as sent',async p=>{
+  await open(p,'wait');await p.click('li.job[data-job=ready] .job-open');await p.until("document.querySelector('.job-detail-sheet')");
+  await p.click('.job-detail-sheet .acts .btn');
+  await p.until(`__gh.json('${FILE}').find(j=>j.id==='ready').status==='applied'`,6000);
+  const j=await stored(p,'ready');
+  assert.deepEqual(j.toolNote,{kept:[1,2]});assert.equal(j.prepared,day(1));assert.equal(j.need,'ready');assert.ok(j.appliedAt);
+  await p.click('.job-detail-sheet .back-link');await p.until("document.querySelector('.application-list')");
+  assert.deepEqual([await count(p,'sent'),await count(p,'wait')],[262,2]);
+ });
+ await scenario('editing the details keeps the fields the form does not show',async p=>{
+  await open(p,'wait');await p.click('li.job[data-job=ready] .job-open');await p.until("document.querySelector('.job-detail-sheet')");
+  await p.click('#jt-notes');await p.eval("[...document.querySelectorAll('#jp-notes button')].find(b=>b.textContent==='Edit details').click()");
+  await p.until("document.querySelector('#edit-h')");
+  await p.eval(`(()=>{const e=[...document.querySelectorAll('#jp-notes input')].find(i=>i.value==='$50k');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(e,'$58k');e.dispatchEvent(new Event('input',{bubbles:true}));})()`);
+  await p.eval("[...document.querySelectorAll('#jp-notes button')].find(b=>b.textContent==='Save changes').click()");
+  await p.until(`__gh.json('${FILE}').find(j=>j.id==='ready').salaryRange==='$58k'`,6000);
+  const j=await stored(p,'ready');
+  assert.deepEqual(j.toolNote,{kept:[1,2]});assert.equal(j.prepared,day(1));assert.equal(j.need,'ready');assert.equal(j.status,'interested');
+ });
+ await scenario('phone, both themes and Chinese: no sideways scroll and 16px text fields',async p=>{
+  for(const width of [390,1230,1920]){await p.size(width,900);assert.ok(await p.eval('document.documentElement.scrollWidth<=innerWidth'),'overflow at '+width);}
+  await p.size(390,844);await p.click('#suite-theme-toggle');await p.click('#suite-language-toggle');
+  await p.until("/件事/.test(document.querySelector('.sheet h1').textContent)");
+  assert.ok(await p.eval('document.documentElement.scrollWidth<=innerWidth'));
+  assert.ok(await p.eval("parseFloat(getComputedStyle(document.querySelector('#trk-search')).fontSize)>=16"));
+ });
+}finally{await browser.close();}
+console.log(`Today browser: ${passed} passed; ${failed} failed.`);process.exitCode=failed?1:0;

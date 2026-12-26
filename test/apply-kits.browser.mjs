@@ -56,7 +56,7 @@ await scenario('S28_apply_renders_sorted_kits_and_deep_link',async p=>{
  assert.deepEqual(await p.eval("[...document.querySelectorAll('.kit-list-row>a:first-child')].map(a=>a.hash.split('/')[1])"),['first','later','optional']);
  await p.eval("location.hash='#apply/later'");await p.until("document.querySelector('.kit-page[data-kit=later]')");
  await p.eval("location.hash='#apply/missing'");await p.until("document.querySelector('main').textContent.includes('no matching application')");
- await p.click('#root .brand');await p.until("document.querySelector('.now-view')");
+ await p.click('#root .brand');await p.until("document.querySelector('.today')");
  assert.equal(await p.eval('location.hash'),'');
 });
 await scenario('S29_copy_exact_cover_answers_and_salary_only_when_asked',async p=>{

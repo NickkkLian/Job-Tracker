@@ -45,7 +45,7 @@ be reviewed and run without modifying another workspace.
 `ledger.test.mjs` covers derived states, handoff fallback, optional validation,
 linked status changes, honest event dates and atomic linked commits under a moved
 branch or cancelled conflict. `linked-save.test.mjs` checks acknowledgements against
-newer mounted and queued edits. `ledger.browser.mjs` covers Now, its keyboard flow,
+newer mounted and queued edits. `ledger.browser.mjs` covers the Today page's sheet, its keyboard flow,
 copy marks, region menus, own-data connection, atomic linked saves and failures
 before and during a commit. The existing S31 also verifies that editing a copied
 answer clears its mark and count.
@@ -64,3 +64,10 @@ The second measures text/SVG gaps at 1440 and 390 with the invented 110-job real
 and busy mixes. `red` uses `BASELINE_ROOT` (default `.tmp/baseline`) for the gap
 check. Results go to the parent workspace's `evidence/red` or `evidence/green`.
 The shared measurement helper includes visible descendants of `display: contents`.
+
+`today.browser.mjs` covers the Today page's four groups (sent, not sent yet, held back, saved), that marking sent
+and editing keep every field of a record, folding of older weeks, and phone, theme and language layout:
+
+```sh
+HARNESS_ROOT=/absolute/path/to/app-harness HARNESS_HTTP=1 HARNESS_OFFLINE=1 TMPDIR=/absolute/path/to/job/tmp node test/today.browser.mjs
+```
