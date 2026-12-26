@@ -142,10 +142,25 @@ async function jobSaveOperation(path,retry,operation,binaryValue=null){
   catch(error){if(error.code==='reload'){jobFailedPaths.delete(path);jobSaveStatus.succeed(token);}else{jobFailedPaths.add(path);jobSaveStatus.fail(token,error);}throw error;}
 }
 let jobRegionLoading=false,jobRegionError=null;
-function useSettingsDraft(dirty){
-  const id=useRef(Symbol('job-draft'));
-  useEffect(()=>{jobDrafts.set(id.current,Boolean(dirty));jobSaveStatus.draft(id.current,dirty);return()=>{jobDrafts.delete(id.current);jobSaveStatus.draft(id.current,false);};},[dirty]);
+// What is typed and not saved stays in this page's memory, by what it belongs to, until it is saved or dropped: whatever
+// is opened meanwhile, the field takes it back when he returns, and the header goes on saying it is not saved. Leaving
+// the page itself asks first. Nothing of it is written anywhere.
+const jobKept=new Map();
+const draftKey=name=>`${ghCfg().repo}|${name}`;
+const keptDraft=name=>jobKept.get(draftKey(name));
+function dropDraft(name){const key=draftKey(name);jobKept.delete(key);jobDrafts.delete(key);jobSaveStatus.draft(key,false);}
+function useSettingsDraft(dirty,name,value){
+  const id=useRef(null);if(id.current===null)id.current=name?draftKey(name):Symbol('job-draft');
+  useEffect(()=>{if(!name)return;if(dirty)jobKept.set(id.current,value);else jobKept.delete(id.current);});
+  useEffect(()=>{jobDrafts.set(id.current,Boolean(dirty));jobSaveStatus.draft(id.current,dirty);},[dirty]);
+  useEffect(()=>()=>{if(name&&jobKept.has(id.current))return;jobDrafts.delete(id.current);jobSaveStatus.draft(id.current,false);},[]);
 }
+// the value a field shows follows the saved one when that changes, and not merely because the field appeared again
+function useFollow(saved,apply){
+  const last=useRef(saved);
+  useEffect(()=>{if(last.current===saved)return;last.current=saved;apply(saved);},[saved]);
+}
+window.addEventListener('beforeunload',e=>{if(!DEMO&&jobKept.size){e.preventDefault();e.returnValue='';}});
 function initializeJobConnection(){
   if(DEMO)return;
   try{
@@ -583,12 +598,12 @@ const statusLabel = id => stName(STATUSES.find(x => x.id === id) || STATUSES[0])
 // resumes, data/<region>_jobs.json). Shared views include Apply, profile, library and diagnosis.
 // Ids are the ?tab= values and never change.
 const TABS = [
-  { id:'now', label:'Now', zh:'现在', icon:'check', scope:'shared' },
+  { id:'now', label:'Today', zh:'今天', icon:'check', scope:'shared' },
   { id:'about', label:'How it works', zh:'了解原理', icon:'flow', scope:'shared' },
   { id:'apply',    label:'Apply kits',      zh:'投递材料包',     icon:'file',    scope:'shared' },
   { id:'addjob',   label:'Add job',    zh:'添加职位',   icon:'plus',    scope:'region' },
-  { id:'tracker',  label:'Applications',    zh:'申请清单',       icon:'list',    scope:'region' },
-  { id:'insights', label:'Insights',   zh:'数据',       icon:'flow',    scope:'region' },
+  { id:'tracker',  label:'Today',    zh:'今天',       icon:'list',    scope:'region' },
+  { id:'insights', label:'Numbers',   zh:'数字',       icon:'flow',    scope:'region' },
   { id:'watchdog', label:'Alerts',     zh:'提醒',       icon:'mail',    scope:'region' },
   { id:'profile',  label:'My profile', zh:'我的资料',   icon:'person',  scope:'shared' },
   { id:'diagnosis',label:'Diagnosis',  zh:'诊断',       icon:'compass', scope:'shared' },
@@ -1339,6 +1354,7 @@ function PromptModal({ title, prompt, onClose }) {
 // TRANSLATE SOURCE PICKER MODAL
 // ════════════════════════════════════════════════════════════════
 
+let translateDraft = '';   // pasted text survives closing the dialog (not saved anywhere)
 function TranslatePickerModal({ targetLang, tailoredResume, library, glossary, onClose }) {
   const langLabel = targetLang === 'simplified' ? T('简体中文','Simplified Chinese') : T('繁體中文','Traditional Chinese');
   const sources = [
@@ -1347,7 +1363,7 @@ function TranslatePickerModal({ targetLang, tailoredResume, library, glossary, o
     { id:'custom', label:T('粘贴我自己的文字','Paste my own text'), text: null },
   ];
   const [sel, setSel]               = useState(sources[0]?.id || 'custom');
-  const [customText, setCustomText] = useState('');
+  const [customText, setCustomText] = useState(translateDraft);
   const [showPrompt, setShowPrompt] = useState(false);
   const cur = sources.find(s => s.id === sel) || sources[sources.length - 1];
   const content = cur.id === 'custom' ? customText : (cur.text || '');
@@ -1373,7 +1389,7 @@ function TranslatePickerModal({ targetLang, tailoredResume, library, glossary, o
       {sel === 'custom' && (
         <div className="fld">
           <label htmlFor="tr-custom">{T('把你的简历贴在这里','Paste your resume here')}</label>
-          <textarea id="tr-custom" className="jd-box" value={customText} onChange={e => { setCustomText(e.target.value); setShowPrompt(false); }}
+          <textarea id="tr-custom" className="jd-box" value={customText} onChange={e => { translateDraft = e.target.value; setCustomText(translateDraft); setShowPrompt(false); }}
             placeholder={T('要翻译的简历全文…','The resume text you want translated…')} data-autofocus />
           <p className="hint num">{fmtNum(customText.length)} {T('字符','chars')}</p>
         </div>
@@ -1515,19 +1531,20 @@ const SKILL_TEMPLATES = [
 
 function ProfileTab({ sections, updateSections, formatting, setFormatting, glossary, setGlossary, region, resumeDb }) {
   const [showTpl, setShowTpl] = useState(false);
-  const [expandedId, setExpandedId] = useState(null);
-  const [editingId, setEditingId]   = useState(null);
-  const [editName, setEditName]     = useState('');
+  const [was] = useState(()=>keptDraft('profile'));
+  const [expandedId, setExpandedId] = useState(was?.expandedId??null);
+  const [editingId, setEditingId]   = useState(was?.editingId??null);
+  const [editName, setEditName]     = useState(was?.editName??'');
   const [saving, setSaving]         = useState(false);
   const [saved, setSaved]           = useState(false);
-  const [dirty, setDirty]           = useState(false);   // section edits live on this page until Save all writes them
-  const [fmtDraft, setFmtDraft]     = useState(formatting || '');
-  const [glsDraft, setGlsDraft]     = useState(glossary || '');
-  useSettingsDraft(dirty||fmtDraft!==(formatting||'')||glsDraft!==(glossary||'')||editingId!==null);
+  const [dirty, setDirty]           = useState(Boolean(was?.dirty));   // section edits live on this page until Save all writes them
+  const [fmtDraft, setFmtDraft]     = useState(was?.fmtDraft??(formatting || ''));
+  const [glsDraft, setGlsDraft]     = useState(was?.glsDraft??(glossary || ''));
+  useSettingsDraft(dirty||fmtDraft!==(formatting||'')||glsDraft!==(glossary||'')||editingId!==null,'profile',{dirty,fmtDraft,glsDraft,editingId,editName,expandedId});
 
   // keep the drafts in step when the saved values change from outside (first load)
-  useEffect(() => { setFmtDraft(formatting || ''); }, [formatting]);
-  useEffect(() => { setGlsDraft(glossary  || ''); }, [glossary]);
+  useFollow(formatting, v => setFmtDraft(v || ''));
+  useFollow(glossary,   v => setGlsDraft(v || ''));
 
   const local = next => { updateSections(next, false); setDirty(true); };   // false = not written to GitHub yet
   const handleUpload = (text, filename) => {
@@ -1558,6 +1575,7 @@ function ProfileTab({ sections, updateSections, formatting, setFormatting, gloss
   const handleSaveAll = async () => {return HubSettingsRuntime.track(async()=>{/* settings workflow */
     setSaving(true);
     await updateSections(sections, true);   // true = written to GitHub
+    const left=keptDraft('profile');if(left){left.dirty=false;if(left.fmtDraft===(formatting||'')&&left.glsDraft===(glossary||'')&&left.editingId===null)dropDraft('profile');}
     setSaving(false); setDirty(false); setSaved(true); setTimeout(() => setSaved(false), 1500);
   });};
 
@@ -1967,8 +1985,9 @@ function JobFields({ form, set, idPrefix, error, onTyped }) {
 
 function AddJobTab({ resumeDb, formatting, glossary, library, jobs, setJobs, region, onSaved, onOpenProfile }) {
   const empty = { company:'', role:'', location:'', salaryRange:'', applicationDeadline:'', status:'interested', jdText:'', notes:'', noc:'', weeklyHours:'', empType:'', applyMethod:'', startDate:'', endDate:'', priority:'' };
-  const [form, setForm]     = useState(empty);
-  useSettingsDraft(!SafeMerge.same(form,empty));
+  const draftName=`add:${region}`;
+  const [form, setForm]     = useState(()=>keptDraft(draftName)||empty);
+  useSettingsDraft(!SafeMerge.same(form,empty),draftName,form);
   const [filled, setFilled] = useState(null);   // { keys } — which empty fields the last fill wrote
   const [error, setError]   = useState('');
   const set = (k, v) => setForm(f => ({...f, [k]:v}));
@@ -1991,7 +2010,7 @@ function AddJobTab({ resumeDb, formatting, glossary, library, jobs, setJobs, reg
     const updated = [job, ...jobs];
     setJobs(updated); await saveJson(`${region}:jobs`, updated);
     if (DEMO && !ghConfigured()) window.dispatchEvent(new CustomEvent('jobapp:toast', { detail: T('已添加——演示数据，不会保存。','Added — demo data, not saved.') }));
-    setForm(empty); setFilled(null);
+    dropDraft(draftName); setForm(empty); setFilled(null);
     onSaved?.(job.id);
   });};
   const names = { company:T('公司','company'), role:T('职位','role'), location:T('地点','location'), salaryRange:T('薪资','salary'), applicationDeadline:T('截止日期','deadline') };
@@ -2507,16 +2526,18 @@ function PdfUploadField({ label, pdfKey }) {
 // ════════════════════════════════════════════════════════════════
 
 function JobDetail({ region, job, resumeDb, formatting, glossary, library, jobs, setJobs, onBack, onOpenProfile, desk, kit }) {
-  const [editing, setEditing] = useState(false);
-  const [form, setForm]       = useState({...job});
+  const draftName=`job:${region}:${job.id}`,[was]=useState(()=>keptDraft(draftName));
+  const [editing, setEditing] = useState(()=>Boolean(was?.editing));
+  const [form, setForm]       = useState(()=>({...job,...was?.changes}));
   const [saving, setSaving]   = useState(false);
   const [notesSaved, setNotesSaved] = useState(false);
-  const [part, setPart]       = useState('');
+  const [part, setPart]       = useState(was?'notes':'');
   const openedWith=useRef(SafeMerge.snapshot(job)),latestForm=useRef(form);latestForm.current=form;
-  useSettingsDraft((editing&&!SafeMerge.same(form,job))||(form.notes||'')!==(job.notes||''));
+  const notesDirty=(form.notes||'')!==(job.notes||''),editDirty=editing&&!SafeMerge.same(form,job);
+  useSettingsDraft(editDirty||notesDirty,draftName,{editing:editDirty,
+    changes:{...(editDirty?SafeMerge.formChanges(openedWith.current,SafeMerge.snapshot(form)):{}),...(notesDirty?{notes:form.notes}:{})}});
   const h1 = useRef(null);
 
-  useEffect(() => { setForm({...job}); setEditing(false); }, [job.id]);
   useEffect(() => { window.scrollTo(0, 0); if (h1.current) h1.current.focus({preventScroll:true}); }, [job.id]);   // opening a job lands on its name
 
   const set = (k,v) => setForm(f=>({...f,[k]:v}));
@@ -2529,12 +2550,12 @@ function JobDetail({ region, job, resumeDb, formatting, glossary, library, jobs,
   const handleSaveAll = async () => HubSettingsRuntime.track(async()=>{
     const sent=SafeMerge.snapshot(form),patch=SafeMerge.formChanges(openedWith.current,sent);
     setSaving(true);const ok=await updateJob(patch);setSaving(false);
-    if(ok){openedWith.current={...openedWith.current,...patch};setEditing(!SafeMerge.same(sent,latestForm.current));}
+    if(ok){openedWith.current={...openedWith.current,...patch};setEditing(!SafeMerge.same(sent,latestForm.current));if(SafeMerge.same(sent,latestForm.current))dropDraft(draftName);}
   });
   const cancelEdit = () => { setForm(f => ({ ...job, notes: f.notes })); setEditing(false); };
   const handleSaveNotes = async () => {return HubSettingsRuntime.track(async()=>{/* settings workflow */
     const ok=await updateJob({ notes: form.notes });
-    if(ok){setNotesSaved(true); setTimeout(()=>setNotesSaved(false),1500);}
+    if(ok){const left=keptDraft(draftName);if(left&&!left.editing&&left.changes.notes===form.notes)dropDraft(draftName);setNotesSaved(true); setTimeout(()=>setNotesSaved(false),1500);}
   });};
   const deleteJob = async () => HubSettingsRuntime.track(async()=>{
     if (!window.confirm(T('删除这条投递？它的定制简历和求职信 PDF 也会一起删除。','Delete this application? Its tailored resume and cover-letter PDFs are deleted too.'))) return;
@@ -2542,7 +2563,7 @@ function JobDetail({ region, job, resumeDb, formatting, glossary, library, jobs,
     deletePdfLocal(`${region}:${job.id}:cover`);
     for (const type of ['resume','cover']) for (const ext of ['html','pdf']) ghDeleteFile(`data/files/${region}_${job.id}_${type}.${ext}`).catch(()=>{});
     const updated=jobs.filter(j=>j.id!==job.id);
-    setJobs(updated);onBack();await saveJson(`${region}:jobs`,updated);
+    dropDraft(draftName);setJobs(updated);onBack();await saveJson(`${region}:jobs`,updated);
   });
 
   const t = tierMeta(form.priority);
@@ -2685,15 +2706,18 @@ function anthropicText(data) {
 // ════════════════════════════════════════════════════════════════
 
 function WatchdogTab({ region, jobs, setJobs, resumeDb, onOpenKey, openSettings }) {
-  const [step, setStep]           = useState('setup');
+  const [was]                     = useState(()=>keptDraft(`alerts:${region}`));
+  const [step, setStep]           = useState(was?.step==='review'?'review':'setup');
   const [profile, setProfile]     = useState('');
-  const [pastedText, setPastedText] = useState('');
-  const [found, setFound]         = useState([]);
-  const [selected, setSelected]   = useState(new Set());
-  const [msg, setMsg]             = useState('');
+  const [pastedText, setPastedText] = useState(was?.pastedText??'');
+  const [found, setFound]         = useState(was?.found??[]);
+  const [selected, setSelected]   = useState(was?.selected??new Set());
+  const [msg, setMsg]             = useState(was?.msg??'');
   const [adding, setAdding]       = useState(false);
   const [added, setAdded]         = useState([]);
-  useSettingsDraft(step!=='done'&&(Boolean(pastedText.trim())||found.length>0));
+  useSettingsDraft(step!=='done'&&(Boolean(pastedText.trim())||found.length>0),`alerts:${region}`,{step,pastedText,found,selected,msg});
+  // the profile is saved on leaving its field; a view that goes away under the cursor counts as leaving it
+  const typedProfile=useRef(null);useEffect(()=>()=>{if(typedProfile.current!==null)saveText('watchdogProfile',typedProfile.current);},[]);
 
   const DEFAULT_PROFILE = 'Edit this profile to describe yourself in 2-3 sentences. Include: degree, key skills, relevant experience, target roles, and languages. This is used to score and match jobs — the more specific, the better the results.';
 
@@ -2929,7 +2953,7 @@ For each job return: company, role (the exact title on the career page), locatio
               <div className="card-head"><h2 id="al-h1">{T('扫描一封提醒邮件','Scan an alert email')}</h2></div>
               {profileErr ? <ErrorCard title={T('没能从 GitHub 读到你的提醒资料','Couldn’t read your alert profile from GitHub')} error={profileErr} onRetry={() => setProfileTry(n => n + 1)} openSettings={openSettings} /> : <>
               <Fld id="al-profile" label={T('你的资料（用来匹配和打分）','Your profile, for matching')} hint={T('离开这个框时保存到你的仓库。','Saved to your repo when you leave the field.')}>
-                <textarea id="al-profile" rows={3} value={profile} onChange={e=>setProfile(e.target.value)} onBlur={e=>{ if (profileOk) saveText('watchdogProfile', e.target.value); }}
+                <textarea id="al-profile" rows={3} value={profile} onChange={e=>{setProfile(e.target.value);if(profileOk)typedProfile.current=e.target.value;}} onBlur={e=>{ typedProfile.current=null; if (profileOk) saveText('watchdogProfile', e.target.value); }}
                   aria-describedby="al-profile-hint" placeholder={T('用 2–3 句话介绍你自己，用来匹配职位…','Describe yourself in 2–3 sentences for job matching…')} />
               </Fld>
               <p className="al-reset"><button type="button" className="btn-link" onClick={()=>saveProfile(DEFAULT_PROFILE)}>{T('恢复默认','Reset to default')}</button></p>
@@ -3229,7 +3253,7 @@ function InsightsTab({ jobs, regionName, onWorking, onAdd, desk }) {
 
   return (
     <div className="insights-view">
-      <PageHead title={T('数据','Insights')}/><section className="month-line" aria-labelledby="month-h"><h2 id="month-h">{T('本月','This month')}</h2><ul className="month-figures">
+      <PageHead title={T('数字','Numbers')}/><section className="month-line" aria-labelledby="month-h"><h2 id="month-h">{T('本月','This month')}</h2><ul className="month-figures">
         <li data-entry="tile"><b>{monthSent}</b><span>{T('份已投','sent')}</span></li>
         <li data-entry="tile"><b>{monthPrepared}</b><span>{T('份材料备好',monthPrepared===1?'kit prepared':'kits prepared')}</span></li>
         <li data-entry="tile"><b>{monthReplies}</b><span>{T('份有回复',monthReplies===1?'reply':'replies')}</span></li>
@@ -3244,7 +3268,7 @@ function InsightsTab({ jobs, regionName, onWorking, onAdd, desk }) {
                 {segs.map((x, i) => <span key={x.id} style={{ width: Math.min(100, x.hours / CEC_TARGET * 100) + '%', background: segColours[i] }}></span>)}
               </div>
 <details className="cec-details"><summary>{T('查看详情','Details')}</summary>          <div className="plate-head">
-            <p className="eyebrow">{T('数据','Insights')} · {regionName}</p>
+            <p className="eyebrow">{T('数字','Numbers')} · {regionName}</p>
             <button type="button" className="btn" onClick={onWorking}>
               {workingJobs.length ? T(`在职岗位（${workingJobs.length}）`, `Working jobs (${workingJobs.length})`) : T('把一个岗位标为在职','Mark a job as Working')}
             </button>
@@ -3392,8 +3416,9 @@ function DiagSection({ num, title, hint, children }) {
 
 // An editable list: each row (optional checkbox) text and a remove button that is always visible (it used to appear
 // only on mouse hover, so keyboard and phone users could not see it); the last row adds (Enter adds too)
-function DiagList({ items, onAdd, onRemove, onToggle, placeholder, checkable, label }) {
-  const [draft, setDraft] = useState('');
+function DiagList({ items, onAdd, onRemove, onToggle, placeholder, checkable, label, name }) {
+  const [draft, setDraft] = useState(()=>keptDraft(`diag:${name}`)??'');
+  useSettingsDraft(Boolean(draft.trim()),`diag:${name}`,draft);
   const add = () => { const t = draft.trim(); if (!t) return; onAdd(t); setDraft(''); };
   const rmName = T('移除','Remove');
   return (
@@ -3416,7 +3441,7 @@ function DiagList({ items, onAdd, onRemove, onToggle, placeholder, checkable, la
 
 function DiagnosisTab({ diagnosis, setDiagnosis }) {
   const d = diagnosis || DIAG_DEFAULT();
-  useSettingsDraft(diagnosis!==null&&!SafeMerge.same(diagnosis,baseCache[PATHS.diagnosis]));
+  useSettingsDraft(diagnosis!==null&&!SafeMerge.same(diagnosis,baseCache[PATHS.diagnosis]),'diagnosis',true);
   const [saving, setSaving] = useState(false);
   const [savedFlash, setSavedFlash] = useState(false);
 
@@ -3424,6 +3449,7 @@ function DiagnosisTab({ diagnosis, setDiagnosis }) {
   const patchTarget = (p) => patch({ target: { ...d.target, ...p } });
   const patchResume = (p) => patch({ resume: { ...d.resume, ...p } });
   const listOps = (key, checkable) => ({
+    name:     key,
     onAdd:    t  => patch({ [key]: [...(d[key]||[]), { id: newId(), text: t, ...(checkable ? { done:false } : {}) }] }),
     onRemove: id => patch({ [key]: (d[key]||[]).filter(x => x.id !== id) }),
     onToggle: id => patch({ [key]: (d[key]||[]).map(x => x.id === id ? { ...x, done: !x.done } : x) }),
@@ -3433,6 +3459,7 @@ function DiagnosisTab({ diagnosis, setDiagnosis }) {
     const next = { ...d, updatedAt: new Date().toISOString() };
     setDiagnosis(next);
     await saveJson('diagnosis', next);
+    if(SafeMerge.same(next,baseCache[PATHS.diagnosis]))dropDraft('diagnosis');
     setSaving(false); setSavedFlash(true); setTimeout(() => setSavedFlash(false), 1800);
   });};
   // the two stages are toggle buttons: pressing the chosen one again clears the choice, as before

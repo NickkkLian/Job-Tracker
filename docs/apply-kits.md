@@ -2,7 +2,7 @@
 
 Open `?tab=apply` or `#apply/<id>`. A hash opens the matching full-page kit and moves
 focus to its heading. Add `?step=<step-id>` after the hash to focus a particular handoff.
-The default Now view shows open handoffs and approaching dates. Other views clear
+Today's sheet shows open handoffs and approaching dates. Other views clear
 the hash. The kit list groups by derived state, then sorts each group by deadline,
 with undated applications last. Dates and countdowns are calendar dates; each kit labels
 an employer closing date versus a personal target. Preparation dates are proposals,
@@ -115,7 +115,7 @@ an older page saves another field, including after first encountering an outcome
 written by another page. The public demo includes three fictional complete kits and
 creates a sample tailored PDF from its fictional profile when Download is pressed.
 
-Moving a linked job in Applications also updates its kit progress in the same commit.
+Moving a linked job on Today also updates its kit progress in the same commit.
 Moving to Saved clears the current send/outcome facts; moving to Sent records today
 only when no send date exists. Talking, Offer and Closed record the outcome date
 without inventing an earlier send date. Working keeps an ISO `markedWorkingAt` fact
@@ -140,5 +140,10 @@ the resume choice. Preparation and the longer instructions open on demand. Other
 steps holds the remaining handoff checklist. Application options holds the posting,
 Copy link, manual-step editor and linked job details. On phones a long answer uses
 one preview line below its label. Show all always reveals the complete value.
-Now keeps the task preview and identity to two lines. Its Activity disclosure
-contains waiting, weekly activity, saved-row checks and keyboard help.
+On Today, a kit's open step is a card on the sheet with Open, Done and Not today;
+keyboard help sits at the foot of the sheet. A sent kit with no record of its own is
+listed under Sent and counted on Numbers (the kit file is one for all regions, so it
+shows in each).
+
+What is typed in an answer, an outcome or a new step and not saved stays in the page's
+memory while other views are open, and leaving the page asks first.

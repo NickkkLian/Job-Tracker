@@ -109,7 +109,7 @@ function useListMovement(selector,signature) {
   },[signature]);
 }
 function ShortcutsHelp({kind}) {
-  return <details className="keyboard-help"><summary>{T('快捷键','Keyboard shortcuts')} <kbd>?</kbd></summary><p>{kind==='kit'?T('J / K 切换答案，C 复制，空格勾选步骤，G 然后 N 返回现在。','J / K move between answers, C copies, Space checks a step, G then N opens Now.'):T('J / K 切换申请，Enter 打开，D 完成，H 明天再办。','J / K move between applications, Enter opens, D finishes, H hides until tomorrow.')}</p></details>;
+  return <details className="keyboard-help"><summary>{T('快捷键','Keyboard shortcuts')} <kbd>?</kbd></summary><p>{kind==='kit'?T('J / K 切换答案，C 复制，空格勾选步骤，G 然后 N 返回今天。','J / K move between answers, C copies, Space checks a step, G then N opens Today.'):T('J / K 切换申请，Enter 打开，D 完成，H 明天再办。','J / K move between applications, Enter opens, D finishes, H hides until tomorrow.')}</p></details>;
 }
 let ghostAddedDates=false,ghostMissingLinks=0;
 function prefillGhost(jobs) {

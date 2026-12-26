@@ -23,13 +23,14 @@ function KitCopy({id,label,value,onCopied,paper=false,initialCopied=false}) {
 
 function KitAnswer({kit,answer,record,busy,update,onCopied,copied}) {
   const saved=kitAnswerText(answer,record);
-  const [draft,setDraft]=useState(saved);
-  useSettingsDraft(draft!==saved);
-  useEffect(()=>setDraft(saved),[saved]);
+  const draftName=`kit:${kit.id}:answer:${answer.id}`;
+  const [draft,setDraft]=useState(()=>keptDraft(draftName)??saved);
+  useSettingsDraft(draft!==saved,draftName,draft);
+  useFollow(saved,setDraft);
   const id=`answer-${kit.id}-${answer.id}`;
   return <div className={`kit-answer ${saved.length<=64&&!saved.includes('\n')?'short-answer':'long-answer'}${saved.length<=16&&!saved.includes('\n')&&!answer.editable?' brief-answer':''}${copied?' is-copied':''}`} id={`row-${id}`} tabIndex={-1} data-answer={answer.id} data-copied={copied?'true':undefined}>
     <KitCopy id={id} label={kitLabel(answer.label)} value={saved} onCopied={onCopied} initialCopied={copied}/>
-    {answer.editable&&<div className="kit-personal"><label className="sr-only" htmlFor={`${id}-edit`}>{kitLabel(answer.label)}</label><input id={`${id}-edit`} value={draft} placeholder={kitLabel(answer.prompt)} onChange={e=>setDraft(e.target.value)} disabled={busy}/><button className="btn" disabled={busy||!draft.trim()||draft===saved} onClick={()=>update(kit.id,r=>({...r,answers:{...r.answers,[answer.id]:draft}}))}>{T('保存答案','Save answer')}</button></div>}
+    {answer.editable&&<div className="kit-personal"><label className="sr-only" htmlFor={`${id}-edit`}>{kitLabel(answer.label)}</label><input id={`${id}-edit`} value={draft} placeholder={kitLabel(answer.prompt)} onChange={e=>setDraft(e.target.value)} disabled={busy}/><button className="btn" disabled={busy||!draft.trim()||draft===saved} onClick={async()=>{if(await update(kit.id,r=>({...r,answers:{...r.answers,[answer.id]:draft}})))dropDraft(draftName);}}>{T('保存答案','Save answer')}</button></div>}
     {answer.note&&<p className="hint">{kitLabel(answer.note)}</p>}
   </div>;
 }
@@ -40,15 +41,16 @@ function kitOutcomeLabel(value) {
 
 function KitOutcome({ kit, record, busy, update }) {
   const saved=record.outcome || '', savedDate=record.outcomeDate || '', savedNote=record.outcomeNote || '';
-  const [outcome,setOutcome]=useState(saved), [date,setDate]=useState(savedDate || localISO(new Date())), [note,setNote]=useState(savedNote);
+  const draftName=`kit:${kit.id}:outcome`,[was]=useState(()=>keptDraft(draftName));
+  const [outcome,setOutcome]=useState(was?.outcome??saved), [date,setDate]=useState(was?.date??(savedDate || localISO(new Date()))), [note,setNote]=useState(was?.note??savedNote);
   const dirty=outcome!==saved || (!!outcome && (date!==savedDate || note!==savedNote));
-  useSettingsDraft(dirty);
-  useEffect(() => {setOutcome(saved);setDate(savedDate || localISO(new Date()));setNote(savedNote);}, [saved,savedDate,savedNote]);
+  useSettingsDraft(dirty,draftName,{outcome,date,note});
+  useFollow(JSON.stringify([saved,savedDate,savedNote]), () => {setOutcome(saved);setDate(savedDate || localISO(new Date()));setNote(savedNote);});
   return <div className="kit-result">
     <div className="kit-result-line"><b>{T('申请结果','Application outcome')}</b><span>{saved ? kitOutcomeLabel(saved) : T('尚无结果','No outcome yet')}{savedDate && ` · ${savedDate}`}</span></div>
     {saved && savedNote && <p className="kit-result-note">{savedNote}</p>}
-    <details className="kit-outcome-editor"><summary>{saved ? T('更改结果','Edit outcome') : T('记录结果','Record outcome')}</summary>
-      <form className="kit-outcome-form" onSubmit={e => {e.preventDefault();if(outcome) update(kit.id,r => ApplyKits.setOutcome(r,outcome,date,note));}}>
+    <details className="kit-outcome-editor" open={was?true:undefined}><summary>{saved ? T('更改结果','Edit outcome') : T('记录结果','Record outcome')}</summary>
+      <form className="kit-outcome-form" onSubmit={async e => {e.preventDefault();if(outcome&&await update(kit.id,r => ApplyKits.setOutcome(r,outcome,date,note)))dropDraft(draftName);}}>
         <label htmlFor={`outcome-${kit.id}`}>{T('结果','Outcome')}<select id={`outcome-${kit.id}`} value={outcome} required disabled={busy} onChange={e=>setOutcome(e.target.value)}><option value="" disabled>{T('选择结果','Choose outcome')}</option>{ApplyKits.outcomes.map(value => <option key={value} value={value}>{kitOutcomeLabel(value)}</option>)}</select></label>
         <label htmlFor={`outcome-date-${kit.id}`}>{T('日期','Date')}<input id={`outcome-date-${kit.id}`} type="date" required value={date} disabled={busy} onChange={e=>setDate(e.target.value)}/></label>
         <label className="kit-outcome-note" htmlFor={`outcome-note-${kit.id}`}>{T('简短备注（可选）','Short note (optional)')}<textarea id={`outcome-note-${kit.id}`} rows={2} maxLength={500} value={note} disabled={busy} onChange={e=>setNote(e.target.value)}/></label>
@@ -59,10 +61,11 @@ function KitOutcome({ kit, record, busy, update }) {
 }
 
 function KitPage({kit,record,desk,go}) {
-  const [salary,setSalary]=useState(false),[downloadError,setDownloadError]=useState(''),[downloading,setDownloading]=useState(false),[copied,setCopied]=useState(()=>new Map(kitCopySessions.get(kit.id)||[])),[manual,setManual]=useState(''),[undo,setUndo]=useState(null);
+  const [salary,setSalary]=useState(false),[downloadError,setDownloadError]=useState(''),[downloading,setDownloading]=useState(false),[copied,setCopied]=useState(()=>new Map(kitCopySessions.get(kit.id)||[])),[manualWas]=useState(()=>keptDraft(`kit:${kit.id}:step`)??''),[manual,setManual]=useState(manualWas),[undo,setUndo]=useState(null);
   const markCopied=(id,value)=>setCopied(old=>{const next=new Map(old);next.set(id,value);kitCopySessions.set(kit.id,[...next]);return next;});
   const answerWasCopied=answer=>copied.get(`answer-${kit.id}-${answer.id}`)===kitAnswerText(answer,record);
   const page=useRef(null),gn=useRef(false);
+  useSettingsDraft(Boolean(manual.trim()),`kit:${kit.id}:step`,manual);
   const [barActive,setBarActive]=useState(false),[barLeft,setBarLeft]=useState(0);
   useEffect(()=>{
     const panel=page.current.querySelector('.your-part');
@@ -120,7 +123,7 @@ function KitPage({kit,record,desk,go}) {
     if(e.key==='?'){e.preventDefault();const d=page.current.querySelector('.keyboard-help');d.open=!d.open;}
   };
   return <article className="kit-page" data-kit={kit.id} ref={page} onKeyDown={shortcuts}>
-    <div className="kit-desk"><header className="kit-header"><button className="back-button" onClick={()=>go('apply')}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg>{T('投递材料包','Apply kits')}</button><div className="kit-title-line"><h1 tabIndex={-1}>{kit.role}</h1><details className="kit-overflow"><summary aria-label={T('申请选项','Application options')}><Icon name="dots"/></summary><div><details className="manual-step"><summary>{T('添加步骤','Add step')}</summary><form onSubmit={e=>{e.preventDefault();if(manual.trim())update(kit.id,r=>({...r,manualSteps:[...(r.manualSteps||[]),{id:newId(),text:manual.trim()}]})).then(ok=>{if(ok)setManual('');});}}><label htmlFor="manual-step-text">{T('下一步','Next step')}</label><input id="manual-step-text" value={manual} onChange={e=>setManual(e.target.value)}/><button className="btn" disabled={desk.busy||!manual.trim()}>{T('添加步骤','Add step')}</button></form></details><a className="btn" href={kit.postingUrl} target="_blank" rel="noreferrer">{T('打开职位','Open posting')}<Icon name="open" size={14}/></a><button className="btn" onClick={()=>navigator.clipboard.writeText(location.href).catch(()=>setDownloadError(T('复制失败，请手动复制地址。','Copy failed. Copy the address manually.')))}>{T('复制链接','Copy link')}</button>{kit.jobRef&&<button className="btn" onClick={()=>{window.dispatchEvent(new CustomEvent('jobapp:openlinked',{detail:kit.jobRef}));}}>{T('职位详情和 AI 提示词','Job details and AI prompts')}</button>}</div></details></div><p className="kit-byline">{kit.company}{kit.location&&` · ${kit.location}`}{kit.optional&&` · ${T('可选','Optional')}`}<span>{kit.deadline?T(`${ledgerDate(kit.deadline)} 截止`,`Closes ${ledgerDate(kit.deadline)}`):T('截止日未注明','Deadline not listed')}</span></p></header>
+    <div className="kit-desk"><header className="kit-header"><button className="back-button" onClick={()=>go('apply')}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg>{T('投递材料包','Apply kits')}</button><div className="kit-title-line"><h1 tabIndex={-1}>{kit.role}</h1><details className="kit-overflow" open={manualWas?true:undefined}><summary aria-label={T('申请选项','Application options')}><Icon name="dots"/></summary><div><details className="manual-step" open={manualWas?true:undefined}><summary>{T('添加步骤','Add step')}</summary><form onSubmit={e=>{e.preventDefault();if(manual.trim())update(kit.id,r=>({...r,manualSteps:[...(r.manualSteps||[]),{id:newId(),text:manual.trim()}]})).then(ok=>{if(ok){dropDraft(`kit:${kit.id}:step`);setManual('');}});}}><label htmlFor="manual-step-text">{T('下一步','Next step')}</label><input id="manual-step-text" value={manual} onChange={e=>setManual(e.target.value)}/><button className="btn" disabled={desk.busy||!manual.trim()}>{T('添加步骤','Add step')}</button></form></details><a className="btn" href={kit.postingUrl} target="_blank" rel="noreferrer">{T('打开职位','Open posting')}<Icon name="open" size={14}/></a><button className="btn" onClick={()=>navigator.clipboard.writeText(location.href).catch(()=>setDownloadError(T('复制失败，请手动复制地址。','Copy failed. Copy the address manually.')))}>{T('复制链接','Copy link')}</button>{kit.jobRef&&<button className="btn" onClick={()=>{window.dispatchEvent(new CustomEvent('jobapp:openlinked',{detail:kit.jobRef}));}}>{T('职位详情和 AI 提示词','Job details and AI prompts')}</button>}</div></details></div><p className="kit-byline">{kit.company}{kit.location&&` · ${kit.location}`}{kit.optional&&` · ${T('可选','Optional')}`}<span>{kit.deadline?T(`${ledgerDate(kit.deadline)} 截止`,`Closes ${ledgerDate(kit.deadline)}`):T('截止日未注明','Deadline not listed')}</span></p></header>
     <section className={`your-part${record.appliedAt||state==='closed'?' is-settled':''}`} aria-labelledby="your-part-title"><h2 id="your-part-title" className="slip-flag">{T('你要做的','Your part')}</h2>
       {record.appliedAt?<p className="sent-line">{T(`${ledgerDate(record.appliedDate||record.appliedAt)} 已投递 · ${Ledger.age(record.appliedAt)} 天`, `Sent ${ledgerDate(record.appliedDate||record.appliedAt)} · ${Ledger.age(record.appliedAt)} days`)}{!record.outcome&&T('，暂无回复',', no reply yet')}{record.outcome&&<> · {state==='working'?stateName(state):kitOutcomeLabel(record.outcome)}</>}</p>:state==='closed'?<p>{T('这份申请已结束','This application is closed')}</p>:<>
       <ol className="your-steps">{current&&stepRow(current)}</ol>{steps.length>1&&<details className="other-handoff"><summary>{T('其他步骤','Other steps')}</summary><ol className="your-steps">{steps.filter(step=>step.id!==current?.id).map(stepRow)}</ol></details>}

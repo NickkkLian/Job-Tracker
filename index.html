@@ -3,7 +3,7 @@
 <html lang="en" data-suite-scale="fluid">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="script-src 'self' 'sha256-3zLLbLXBlNx34slDVnv9zr94g8i+6uj1q9Pt67qLNQo=' 'sha256-NRpteoAVfVihvCEQ3QMf/H/h7qCficmenJ6kk2FRouA=' 'sha256-1lt1JlYF7m66Y0fdxs4BdOVS4Teb8gt1K9P5wWNJIJc=' 'sha256-lglopjYe1uWa362S0aJRpS8iDDjnmFa+zvE7dZtAnDY='">
+<meta http-equiv="Content-Security-Policy" content="script-src 'self' 'sha256-3zLLbLXBlNx34slDVnv9zr94g8i+6uj1q9Pt67qLNQo=' 'sha256-NRpteoAVfVihvCEQ3QMf/H/h7qCficmenJ6kk2FRouA=' 'sha256-1lt1JlYF7m66Y0fdxs4BdOVS4Teb8gt1K9P5wWNJIJc=' 'sha256-QEf54y7AOjuXArf8+Bgu30ALZjVGU4ajlyprWDj5e+U='">
 <script>/*zoom-unit*/(function(){try{if(!window.matchMedia||!matchMedia("(hover: hover) and (pointer: fine)").matches)return;var r=document.documentElement;function s(){if(outerWidth>0)r.style.setProperty("--win-w",outerWidth+"px")}s();["resize","load","pageshow"].forEach(function(e){addEventListener(e,s)})}catch(e){}})();</script>
 <script src="assets/settings-standard/core.js"></script>
 <script src="assets/settings-standard/save-status.js"></script>
@@ -679,8 +679,9 @@ const Ledger = /* @__PURE__ */ (() => {
     const records = new Map(progress.map((r) => [r.id, r]));
     const linked = new Map(kits.filter((k) => k.jobRef?.region === region).map((k) => [String(k.jobRef.id), records.get(k.id)]));
     return [...jobs.map((job) => {
-      const record = linked.get(String(job.id));
-      return job.status === "interested" && record?.appliedAt ? { ...job, status: linkedStatus(record) || "applied", appliedAt: record.appliedAt } : job;
+      const record = linked.get(String(job.id)), status = job.status || "interested";
+      if (!job.status && !record?.appliedAt) return { ...job, status };
+      return status === "interested" && record?.appliedAt ? { ...job, status: linkedStatus(record) || "applied", appliedAt: record.appliedAt } : job;
     }), ...sentKits(jobs, kits, progress, region).map((r) => r.job)];
   }
   function linkedStatus(record, previous = {}) {
@@ -759,7 +760,7 @@ const Book = /* @__PURE__ */ (() => {
     const d = new Date(v);
     return isNaN(d) ? "" : `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
   };
-  const group = (job, state) => !UNSENT.includes(state) ? "sent" : text(job.hold) ? "hold" : job.prepared ? "wait" : "saved";
+  const group = (job, state) => !UNSENT.includes(state) && (job.status || state !== "closed") ? "sent" : text(job.hold) ? "hold" : job.prepared ? "wait" : "saved";
   const need = (job) => {
     const n = text(job.need);
     return !n ? "" : NEEDS.includes(n) ? n : "check";
@@ -1036,7 +1037,7 @@ function useListMovement(selector, signature) {
   }, [signature]);
 }
 function ShortcutsHelp({ kind }) {
-  return /* @__PURE__ */ React.createElement("details", { className: "keyboard-help" }, /* @__PURE__ */ React.createElement("summary", null, T("快捷键", "Keyboard shortcuts"), " ", /* @__PURE__ */ React.createElement("kbd", null, "?")), /* @__PURE__ */ React.createElement("p", null, kind === "kit" ? T("J / K 切换答案，C 复制，空格勾选步骤，G 然后 N 返回现在。", "J / K move between answers, C copies, Space checks a step, G then N opens Now.") : T("J / K 切换申请，Enter 打开，D 完成，H 明天再办。", "J / K move between applications, Enter opens, D finishes, H hides until tomorrow.")));
+  return /* @__PURE__ */ React.createElement("details", { className: "keyboard-help" }, /* @__PURE__ */ React.createElement("summary", null, T("快捷键", "Keyboard shortcuts"), " ", /* @__PURE__ */ React.createElement("kbd", null, "?")), /* @__PURE__ */ React.createElement("p", null, kind === "kit" ? T("J / K 切换答案，C 复制，空格勾选步骤，G 然后 N 返回今天。", "J / K move between answers, C copies, Space checks a step, G then N opens Today.") : T("J / K 切换申请，Enter 打开，D 完成，H 明天再办。", "J / K move between applications, Enter opens, D finishes, H hides until tomorrow.")));
 }
 let ghostAddedDates = false, ghostMissingLinks = 0;
 function prefillGhost(jobs) {
@@ -1540,32 +1541,36 @@ function KitCopy({ id, label, value, onCopied, paper = false, initialCopied = fa
 }
 function KitAnswer({ kit, answer, record, busy, update, onCopied, copied }) {
   const saved = kitAnswerText(answer, record);
-  const [draft, setDraft] = useState(saved);
-  useSettingsDraft(draft !== saved);
-  useEffect(() => setDraft(saved), [saved]);
+  const draftName = `kit:${kit.id}:answer:${answer.id}`;
+  const [draft, setDraft] = useState(() => keptDraft(draftName) ?? saved);
+  useSettingsDraft(draft !== saved, draftName, draft);
+  useFollow(saved, setDraft);
   const id = `answer-${kit.id}-${answer.id}`;
-  return /* @__PURE__ */ React.createElement("div", { className: `kit-answer ${saved.length <= 64 && !saved.includes("\n") ? "short-answer" : "long-answer"}${saved.length <= 16 && !saved.includes("\n") && !answer.editable ? " brief-answer" : ""}${copied ? " is-copied" : ""}`, id: `row-${id}`, tabIndex: -1, "data-answer": answer.id, "data-copied": copied ? "true" : void 0 }, /* @__PURE__ */ React.createElement(KitCopy, { id, label: kitLabel(answer.label), value: saved, onCopied, initialCopied: copied }), answer.editable && /* @__PURE__ */ React.createElement("div", { className: "kit-personal" }, /* @__PURE__ */ React.createElement("label", { className: "sr-only", htmlFor: `${id}-edit` }, kitLabel(answer.label)), /* @__PURE__ */ React.createElement("input", { id: `${id}-edit`, value: draft, placeholder: kitLabel(answer.prompt), onChange: (e) => setDraft(e.target.value), disabled: busy }), /* @__PURE__ */ React.createElement("button", { className: "btn", disabled: busy || !draft.trim() || draft === saved, onClick: () => update(kit.id, (r) => ({ ...r, answers: { ...r.answers, [answer.id]: draft } })) }, T("保存答案", "Save answer"))), answer.note && /* @__PURE__ */ React.createElement("p", { className: "hint" }, kitLabel(answer.note)));
+  return /* @__PURE__ */ React.createElement("div", { className: `kit-answer ${saved.length <= 64 && !saved.includes("\n") ? "short-answer" : "long-answer"}${saved.length <= 16 && !saved.includes("\n") && !answer.editable ? " brief-answer" : ""}${copied ? " is-copied" : ""}`, id: `row-${id}`, tabIndex: -1, "data-answer": answer.id, "data-copied": copied ? "true" : void 0 }, /* @__PURE__ */ React.createElement(KitCopy, { id, label: kitLabel(answer.label), value: saved, onCopied, initialCopied: copied }), answer.editable && /* @__PURE__ */ React.createElement("div", { className: "kit-personal" }, /* @__PURE__ */ React.createElement("label", { className: "sr-only", htmlFor: `${id}-edit` }, kitLabel(answer.label)), /* @__PURE__ */ React.createElement("input", { id: `${id}-edit`, value: draft, placeholder: kitLabel(answer.prompt), onChange: (e) => setDraft(e.target.value), disabled: busy }), /* @__PURE__ */ React.createElement("button", { className: "btn", disabled: busy || !draft.trim() || draft === saved, onClick: async () => {
+    if (await update(kit.id, (r) => ({ ...r, answers: { ...r.answers, [answer.id]: draft } }))) dropDraft(draftName);
+  } }, T("保存答案", "Save answer"))), answer.note && /* @__PURE__ */ React.createElement("p", { className: "hint" }, kitLabel(answer.note)));
 }
 function kitOutcomeLabel(value) {
   return { declined: T("未录用", "Declined"), interview: T("面试", "Interview"), offer: T("录用", "Offer"), withdrawn: T("已撤回", "Withdrawn") }[value] || "";
 }
 function KitOutcome({ kit, record, busy, update }) {
   const saved = record.outcome || "", savedDate = record.outcomeDate || "", savedNote = record.outcomeNote || "";
-  const [outcome, setOutcome] = useState(saved), [date, setDate] = useState(savedDate || localISO(/* @__PURE__ */ new Date())), [note, setNote] = useState(savedNote);
+  const draftName = `kit:${kit.id}:outcome`, [was] = useState(() => keptDraft(draftName));
+  const [outcome, setOutcome] = useState(was?.outcome ?? saved), [date, setDate] = useState(was?.date ?? (savedDate || localISO(/* @__PURE__ */ new Date()))), [note, setNote] = useState(was?.note ?? savedNote);
   const dirty = outcome !== saved || !!outcome && (date !== savedDate || note !== savedNote);
-  useSettingsDraft(dirty);
-  useEffect(() => {
+  useSettingsDraft(dirty, draftName, { outcome, date, note });
+  useFollow(JSON.stringify([saved, savedDate, savedNote]), () => {
     setOutcome(saved);
     setDate(savedDate || localISO(/* @__PURE__ */ new Date()));
     setNote(savedNote);
-  }, [saved, savedDate, savedNote]);
-  return /* @__PURE__ */ React.createElement("div", { className: "kit-result" }, /* @__PURE__ */ React.createElement("div", { className: "kit-result-line" }, /* @__PURE__ */ React.createElement("b", null, T("申请结果", "Application outcome")), /* @__PURE__ */ React.createElement("span", null, saved ? kitOutcomeLabel(saved) : T("尚无结果", "No outcome yet"), savedDate && ` · ${savedDate}`)), saved && savedNote && /* @__PURE__ */ React.createElement("p", { className: "kit-result-note" }, savedNote), /* @__PURE__ */ React.createElement("details", { className: "kit-outcome-editor" }, /* @__PURE__ */ React.createElement("summary", null, saved ? T("更改结果", "Edit outcome") : T("记录结果", "Record outcome")), /* @__PURE__ */ React.createElement("form", { className: "kit-outcome-form", onSubmit: (e) => {
+  });
+  return /* @__PURE__ */ React.createElement("div", { className: "kit-result" }, /* @__PURE__ */ React.createElement("div", { className: "kit-result-line" }, /* @__PURE__ */ React.createElement("b", null, T("申请结果", "Application outcome")), /* @__PURE__ */ React.createElement("span", null, saved ? kitOutcomeLabel(saved) : T("尚无结果", "No outcome yet"), savedDate && ` · ${savedDate}`)), saved && savedNote && /* @__PURE__ */ React.createElement("p", { className: "kit-result-note" }, savedNote), /* @__PURE__ */ React.createElement("details", { className: "kit-outcome-editor", open: was ? true : void 0 }, /* @__PURE__ */ React.createElement("summary", null, saved ? T("更改结果", "Edit outcome") : T("记录结果", "Record outcome")), /* @__PURE__ */ React.createElement("form", { className: "kit-outcome-form", onSubmit: async (e) => {
     e.preventDefault();
-    if (outcome) update(kit.id, (r) => ApplyKits.setOutcome(r, outcome, date, note));
+    if (outcome && await update(kit.id, (r) => ApplyKits.setOutcome(r, outcome, date, note))) dropDraft(draftName);
   } }, /* @__PURE__ */ React.createElement("label", { htmlFor: `outcome-${kit.id}` }, T("结果", "Outcome"), /* @__PURE__ */ React.createElement("select", { id: `outcome-${kit.id}`, value: outcome, required: true, disabled: busy, onChange: (e) => setOutcome(e.target.value) }, /* @__PURE__ */ React.createElement("option", { value: "", disabled: true }, T("选择结果", "Choose outcome")), ApplyKits.outcomes.map((value) => /* @__PURE__ */ React.createElement("option", { key: value, value }, kitOutcomeLabel(value))))), /* @__PURE__ */ React.createElement("label", { htmlFor: `outcome-date-${kit.id}` }, T("日期", "Date"), /* @__PURE__ */ React.createElement("input", { id: `outcome-date-${kit.id}`, type: "date", required: true, value: date, disabled: busy, onChange: (e) => setDate(e.target.value) })), /* @__PURE__ */ React.createElement("label", { className: "kit-outcome-note", htmlFor: `outcome-note-${kit.id}` }, T("简短备注（可选）", "Short note (optional)"), /* @__PURE__ */ React.createElement("textarea", { id: `outcome-note-${kit.id}`, rows: 2, maxLength: 500, value: note, disabled: busy, onChange: (e) => setNote(e.target.value) })), /* @__PURE__ */ React.createElement("div", { className: "acts" }, /* @__PURE__ */ React.createElement("button", { type: "submit", className: "btn btn-primary", "data-save-outcome": kit.id, disabled: busy || !outcome || !date || !dirty }, busy ? T("保存中…", "Saving…") : T("保存结果", "Save outcome")), saved && /* @__PURE__ */ React.createElement("button", { type: "button", className: "btn", "data-clear-outcome": kit.id, disabled: busy, onClick: () => update(kit.id, (r) => ApplyKits.setOutcome(r, "")) }, T("清除结果", "Clear outcome"))))));
 }
 function KitPage({ kit, record, desk, go }) {
-  const [salary, setSalary] = useState(false), [downloadError, setDownloadError] = useState(""), [downloading, setDownloading] = useState(false), [copied, setCopied] = useState(() => new Map(kitCopySessions.get(kit.id) || [])), [manual, setManual] = useState(""), [undo, setUndo] = useState(null);
+  const [salary, setSalary] = useState(false), [downloadError, setDownloadError] = useState(""), [downloading, setDownloading] = useState(false), [copied, setCopied] = useState(() => new Map(kitCopySessions.get(kit.id) || [])), [manualWas] = useState(() => keptDraft(`kit:${kit.id}:step`) ?? ""), [manual, setManual] = useState(manualWas), [undo, setUndo] = useState(null);
   const markCopied = (id, value) => setCopied((old) => {
     const next = new Map(old);
     next.set(id, value);
@@ -1574,6 +1579,7 @@ function KitPage({ kit, record, desk, go }) {
   });
   const answerWasCopied = (answer) => copied.get(`answer-${kit.id}-${answer.id}`) === kitAnswerText(answer, record);
   const page = useRef(null), gn = useRef(false);
+  useSettingsDraft(Boolean(manual.trim()), `kit:${kit.id}:step`, manual);
   const [barActive, setBarActive] = useState(false), [barLeft, setBarLeft] = useState(0);
   useEffect(() => {
     const panel = page.current.querySelector(".your-part");
@@ -1676,10 +1682,13 @@ function KitPage({ kit, record, desk, go }) {
       d.open = !d.open;
     }
   };
-  return /* @__PURE__ */ React.createElement("article", { className: "kit-page", "data-kit": kit.id, ref: page, onKeyDown: shortcuts }, /* @__PURE__ */ React.createElement("div", { className: "kit-desk" }, /* @__PURE__ */ React.createElement("header", { className: "kit-header" }, /* @__PURE__ */ React.createElement("button", { className: "back-button", onClick: () => go("apply") }, /* @__PURE__ */ React.createElement("svg", { viewBox: "0 0 24 24", "aria-hidden": "true" }, /* @__PURE__ */ React.createElement("path", { d: "m15 6-6 6 6 6" })), T("投递材料包", "Apply kits")), /* @__PURE__ */ React.createElement("div", { className: "kit-title-line" }, /* @__PURE__ */ React.createElement("h1", { tabIndex: -1 }, kit.role), /* @__PURE__ */ React.createElement("details", { className: "kit-overflow" }, /* @__PURE__ */ React.createElement("summary", { "aria-label": T("申请选项", "Application options") }, /* @__PURE__ */ React.createElement(Icon, { name: "dots" })), /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("details", { className: "manual-step" }, /* @__PURE__ */ React.createElement("summary", null, T("添加步骤", "Add step")), /* @__PURE__ */ React.createElement("form", { onSubmit: (e) => {
+  return /* @__PURE__ */ React.createElement("article", { className: "kit-page", "data-kit": kit.id, ref: page, onKeyDown: shortcuts }, /* @__PURE__ */ React.createElement("div", { className: "kit-desk" }, /* @__PURE__ */ React.createElement("header", { className: "kit-header" }, /* @__PURE__ */ React.createElement("button", { className: "back-button", onClick: () => go("apply") }, /* @__PURE__ */ React.createElement("svg", { viewBox: "0 0 24 24", "aria-hidden": "true" }, /* @__PURE__ */ React.createElement("path", { d: "m15 6-6 6 6 6" })), T("投递材料包", "Apply kits")), /* @__PURE__ */ React.createElement("div", { className: "kit-title-line" }, /* @__PURE__ */ React.createElement("h1", { tabIndex: -1 }, kit.role), /* @__PURE__ */ React.createElement("details", { className: "kit-overflow", open: manualWas ? true : void 0 }, /* @__PURE__ */ React.createElement("summary", { "aria-label": T("申请选项", "Application options") }, /* @__PURE__ */ React.createElement(Icon, { name: "dots" })), /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("details", { className: "manual-step", open: manualWas ? true : void 0 }, /* @__PURE__ */ React.createElement("summary", null, T("添加步骤", "Add step")), /* @__PURE__ */ React.createElement("form", { onSubmit: (e) => {
     e.preventDefault();
     if (manual.trim()) update(kit.id, (r) => ({ ...r, manualSteps: [...r.manualSteps || [], { id: newId(), text: manual.trim() }] })).then((ok) => {
-      if (ok) setManual("");
+      if (ok) {
+        dropDraft(`kit:${kit.id}:step`);
+        setManual("");
+      }
     });
   } }, /* @__PURE__ */ React.createElement("label", { htmlFor: "manual-step-text" }, T("下一步", "Next step")), /* @__PURE__ */ React.createElement("input", { id: "manual-step-text", value: manual, onChange: (e) => setManual(e.target.value) }), /* @__PURE__ */ React.createElement("button", { className: "btn", disabled: desk.busy || !manual.trim() }, T("添加步骤", "Add step")))), /* @__PURE__ */ React.createElement("a", { className: "btn", href: kit.postingUrl, target: "_blank", rel: "noreferrer" }, T("打开职位", "Open posting"), /* @__PURE__ */ React.createElement(Icon, { name: "open", size: 14 })), /* @__PURE__ */ React.createElement("button", { className: "btn", onClick: () => navigator.clipboard.writeText(location.href).catch(() => setDownloadError(T("复制失败，请手动复制地址。", "Copy failed. Copy the address manually."))) }, T("复制链接", "Copy link")), kit.jobRef && /* @__PURE__ */ React.createElement("button", { className: "btn", onClick: () => {
     window.dispatchEvent(new CustomEvent("jobapp:openlinked", { detail: kit.jobRef }));
@@ -1877,17 +1886,47 @@ async function jobSaveOperation(path, retry, operation, binaryValue = null) {
   }
 }
 let jobRegionLoading = false, jobRegionError = null;
-function useSettingsDraft(dirty) {
-  const id = useRef(/* @__PURE__ */ Symbol("job-draft"));
+const jobKept = /* @__PURE__ */ new Map();
+const draftKey = (name) => `${ghCfg().repo}|${name}`;
+const keptDraft = (name) => jobKept.get(draftKey(name));
+function dropDraft(name) {
+  const key = draftKey(name);
+  jobKept.delete(key);
+  jobDrafts.delete(key);
+  jobSaveStatus.draft(key, false);
+}
+function useSettingsDraft(dirty, name, value) {
+  const id = useRef(null);
+  if (id.current === null) id.current = name ? draftKey(name) : /* @__PURE__ */ Symbol("job-draft");
+  useEffect(() => {
+    if (!name) return;
+    if (dirty) jobKept.set(id.current, value);
+    else jobKept.delete(id.current);
+  });
   useEffect(() => {
     jobDrafts.set(id.current, Boolean(dirty));
     jobSaveStatus.draft(id.current, dirty);
-    return () => {
-      jobDrafts.delete(id.current);
-      jobSaveStatus.draft(id.current, false);
-    };
   }, [dirty]);
+  useEffect(() => () => {
+    if (name && jobKept.has(id.current)) return;
+    jobDrafts.delete(id.current);
+    jobSaveStatus.draft(id.current, false);
+  }, []);
 }
+function useFollow(saved, apply) {
+  const last = useRef(saved);
+  useEffect(() => {
+    if (last.current === saved) return;
+    last.current = saved;
+    apply(saved);
+  }, [saved]);
+}
+window.addEventListener("beforeunload", (e) => {
+  if (!DEMO && jobKept.size) {
+    e.preventDefault();
+    e.returnValue = "";
+  }
+});
 function initializeJobConnection() {
   if (DEMO) return;
   try {
@@ -2392,12 +2431,12 @@ function cecHours(jobs) {
 const stName = (s) => s.id === "working" && !cecShown() ? T("在职", "Working") : T(s.zh, s.label);
 const statusLabel = (id) => stName(STATUSES.find((x) => x.id === id) || STATUSES[0]);
 const TABS = [
-  { id: "now", label: "Now", zh: "现在", icon: "check", scope: "shared" },
+  { id: "now", label: "Today", zh: "今天", icon: "check", scope: "shared" },
   { id: "about", label: "How it works", zh: "了解原理", icon: "flow", scope: "shared" },
   { id: "apply", label: "Apply kits", zh: "投递材料包", icon: "file", scope: "shared" },
   { id: "addjob", label: "Add job", zh: "添加职位", icon: "plus", scope: "region" },
-  { id: "tracker", label: "Applications", zh: "申请清单", icon: "list", scope: "region" },
-  { id: "insights", label: "Insights", zh: "数据", icon: "flow", scope: "region" },
+  { id: "tracker", label: "Today", zh: "今天", icon: "list", scope: "region" },
+  { id: "insights", label: "Numbers", zh: "数字", icon: "flow", scope: "region" },
   { id: "watchdog", label: "Alerts", zh: "提醒", icon: "mail", scope: "region" },
   { id: "profile", label: "My profile", zh: "我的资料", icon: "person", scope: "shared" },
   { id: "diagnosis", label: "Diagnosis", zh: "诊断", icon: "compass", scope: "shared" },
@@ -3152,6 +3191,7 @@ function PromptModal({ title, prompt, onClose }) {
   ];
   return /* @__PURE__ */ React.createElement(Dialog, { labelId: "prompt-h", onClose, wide: true }, /* @__PURE__ */ React.createElement("h2", { id: "prompt-h" }, title), /* @__PURE__ */ React.createElement("h3", { className: "eyebrow" }, T("怎么用", "How to use")), /* @__PURE__ */ React.createElement("ol", { className: "how" }, steps.map((s, i) => /* @__PURE__ */ React.createElement("li", { key: i }, s))), /* @__PURE__ */ React.createElement(PromptBlock, { prompt, onClose, id: "prompt-text" }));
 }
+let translateDraft = "";
 function TranslatePickerModal({ targetLang, tailoredResume, library, glossary, onClose }) {
   const langLabel = targetLang === "simplified" ? T("简体中文", "Simplified Chinese") : T("繁體中文", "Traditional Chinese");
   const sources = [
@@ -3160,7 +3200,7 @@ function TranslatePickerModal({ targetLang, tailoredResume, library, glossary, o
     { id: "custom", label: T("粘贴我自己的文字", "Paste my own text"), text: null }
   ];
   const [sel, setSel] = useState(sources[0]?.id || "custom");
-  const [customText, setCustomText] = useState("");
+  const [customText, setCustomText] = useState(translateDraft);
   const [showPrompt, setShowPrompt] = useState(false);
   const cur = sources.find((s) => s.id === sel) || sources[sources.length - 1];
   const content = cur.id === "custom" ? customText : cur.text || "";
@@ -3180,7 +3220,8 @@ function TranslatePickerModal({ targetLang, tailoredResume, library, glossary, o
       className: "jd-box",
       value: customText,
       onChange: (e) => {
-        setCustomText(e.target.value);
+        translateDraft = e.target.value;
+        setCustomText(translateDraft);
         setShowPrompt(false);
       },
       placeholder: T("要翻译的简历全文…", "The resume text you want translated…"),
@@ -3265,21 +3306,18 @@ const SKILL_TEMPLATES = [
 ];
 function ProfileTab({ sections, updateSections, formatting, setFormatting, glossary, setGlossary, region, resumeDb }) {
   const [showTpl, setShowTpl] = useState(false);
-  const [expandedId, setExpandedId] = useState(null);
-  const [editingId, setEditingId] = useState(null);
-  const [editName, setEditName] = useState("");
+  const [was] = useState(() => keptDraft("profile"));
+  const [expandedId, setExpandedId] = useState(was?.expandedId ?? null);
+  const [editingId, setEditingId] = useState(was?.editingId ?? null);
+  const [editName, setEditName] = useState(was?.editName ?? "");
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
-  const [dirty, setDirty] = useState(false);
-  const [fmtDraft, setFmtDraft] = useState(formatting || "");
-  const [glsDraft, setGlsDraft] = useState(glossary || "");
-  useSettingsDraft(dirty || fmtDraft !== (formatting || "") || glsDraft !== (glossary || "") || editingId !== null);
-  useEffect(() => {
-    setFmtDraft(formatting || "");
-  }, [formatting]);
-  useEffect(() => {
-    setGlsDraft(glossary || "");
-  }, [glossary]);
+  const [dirty, setDirty] = useState(Boolean(was?.dirty));
+  const [fmtDraft, setFmtDraft] = useState(was?.fmtDraft ?? (formatting || ""));
+  const [glsDraft, setGlsDraft] = useState(was?.glsDraft ?? (glossary || ""));
+  useSettingsDraft(dirty || fmtDraft !== (formatting || "") || glsDraft !== (glossary || "") || editingId !== null, "profile", { dirty, fmtDraft, glsDraft, editingId, editName, expandedId });
+  useFollow(formatting, (v) => setFmtDraft(v || ""));
+  useFollow(glossary, (v) => setGlsDraft(v || ""));
   const local = (next) => {
     updateSections(next, false);
     setDirty(true);
@@ -3318,6 +3356,11 @@ function ProfileTab({ sections, updateSections, formatting, setFormatting, gloss
     return HubSettingsRuntime.track(async () => {
       setSaving(true);
       await updateSections(sections, true);
+      const left = keptDraft("profile");
+      if (left) {
+        left.dirty = false;
+        if (left.fmtDraft === (formatting || "") && left.glsDraft === (glossary || "") && left.editingId === null) dropDraft("profile");
+      }
       setSaving(false);
       setDirty(false);
       setSaved(true);
@@ -3599,8 +3642,9 @@ function JobFields({ form, set, idPrefix, error, onTyped }) {
 }
 function AddJobTab({ resumeDb, formatting, glossary, library, jobs, setJobs, region, onSaved, onOpenProfile }) {
   const empty = { company: "", role: "", location: "", salaryRange: "", applicationDeadline: "", status: "interested", jdText: "", notes: "", noc: "", weeklyHours: "", empType: "", applyMethod: "", startDate: "", endDate: "", priority: "" };
-  const [form, setForm] = useState(empty);
-  useSettingsDraft(!SafeMerge.same(form, empty));
+  const draftName = `add:${region}`;
+  const [form, setForm] = useState(() => keptDraft(draftName) || empty);
+  useSettingsDraft(!SafeMerge.same(form, empty), draftName, form);
   const [filled, setFilled] = useState(null);
   const [error, setError] = useState("");
   const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
@@ -3629,6 +3673,7 @@ function AddJobTab({ resumeDb, formatting, glossary, library, jobs, setJobs, reg
       setJobs(updated);
       await saveJson(`${region}:jobs`, updated);
       if (DEMO && !ghConfigured()) window.dispatchEvent(new CustomEvent("jobapp:toast", { detail: T("已添加——演示数据，不会保存。", "Added — demo data, not saved.") }));
+      dropDraft(draftName);
       setForm(empty);
       setFilled(null);
       onSaved?.(job.id);
@@ -4084,19 +4129,20 @@ function PdfUploadField({ label, pdfKey }) {
   return /* @__PURE__ */ React.createElement("section", { className: "card file-slot", "aria-labelledby": headId }, /* @__PURE__ */ React.createElement("div", { className: "slot-head" }, /* @__PURE__ */ React.createElement("h3", { id: headId }, label), /* @__PURE__ */ React.createElement("div", { className: "slot-acts" }, dataUrl && /* @__PURE__ */ React.createElement(Btn, { className: "btn-sm", onClick: handleDownload }, T("下载 PDF", "Download PDF")), /* @__PURE__ */ React.createElement("input", { ref, type: "file", accept: ".pdf,application/pdf", onChange: handleUpload, className: "hidden" }), /* @__PURE__ */ React.createElement(Btn, { className: "btn-sm", onClick: () => ref.current?.click(), disabled: busy || ghSaving }, busy ? T("读取中…", "Reading…") : T("上传 PDF…", "Upload PDF…")), dataUrl && /* @__PURE__ */ React.createElement("button", { type: "button", className: "btn btn-ghost btn-icon btn-quiet", "aria-label": removeName, "data-tip": removeName, onClick: handleDelete }, /* @__PURE__ */ React.createElement(Icon, { name: "trash" })))), ghSaving && /* @__PURE__ */ React.createElement("p", { className: "status-bar", role: "status" }, T("正在保存到你的仓库…", "Saving to your repo…")), err && /* @__PURE__ */ React.createElement("p", { className: `status-bar ${err.kind}`, role: "alert" }, err.msg), dataUrl ? blobUrl ? /* @__PURE__ */ React.createElement("iframe", { className: "pdf-view", src: blobUrl, title: label, ...isHtml ? { sandbox: "" } : {} }) : /* @__PURE__ */ React.createElement("div", { className: "pdf-view skel-block", "aria-busy": "true" }, /* @__PURE__ */ React.createElement("span", { className: "sr-only" }, T("正在显示 PDF…", "Rendering the PDF…"))) : /* @__PURE__ */ React.createElement("p", { className: "drop" }, T("还没有 PDF", "No PDF yet")));
 }
 function JobDetail({ region, job, resumeDb, formatting, glossary, library, jobs, setJobs, onBack, onOpenProfile, desk, kit }) {
-  const [editing, setEditing] = useState(false);
-  const [form, setForm] = useState({ ...job });
+  const draftName = `job:${region}:${job.id}`, [was] = useState(() => keptDraft(draftName));
+  const [editing, setEditing] = useState(() => Boolean(was?.editing));
+  const [form, setForm] = useState(() => ({ ...job, ...was?.changes }));
   const [saving, setSaving] = useState(false);
   const [notesSaved, setNotesSaved] = useState(false);
-  const [part, setPart] = useState("");
+  const [part, setPart] = useState(was ? "notes" : "");
   const openedWith = useRef(SafeMerge.snapshot(job)), latestForm = useRef(form);
   latestForm.current = form;
-  useSettingsDraft(editing && !SafeMerge.same(form, job) || (form.notes || "") !== (job.notes || ""));
+  const notesDirty = (form.notes || "") !== (job.notes || ""), editDirty = editing && !SafeMerge.same(form, job);
+  useSettingsDraft(editDirty || notesDirty, draftName, {
+    editing: editDirty,
+    changes: { ...editDirty ? SafeMerge.formChanges(openedWith.current, SafeMerge.snapshot(form)) : {}, ...notesDirty ? { notes: form.notes } : {} }
+  });
   const h1 = useRef(null);
-  useEffect(() => {
-    setForm({ ...job });
-    setEditing(false);
-  }, [job.id]);
   useEffect(() => {
     window.scrollTo(0, 0);
     if (h1.current) h1.current.focus({ preventScroll: true });
@@ -4121,6 +4167,7 @@ function JobDetail({ region, job, resumeDb, formatting, glossary, library, jobs,
     if (ok) {
       openedWith.current = { ...openedWith.current, ...patch };
       setEditing(!SafeMerge.same(sent, latestForm.current));
+      if (SafeMerge.same(sent, latestForm.current)) dropDraft(draftName);
     }
   });
   const cancelEdit = () => {
@@ -4131,6 +4178,8 @@ function JobDetail({ region, job, resumeDb, formatting, glossary, library, jobs,
     return HubSettingsRuntime.track(async () => {
       const ok = await updateJob({ notes: form.notes });
       if (ok) {
+        const left = keptDraft(draftName);
+        if (left && !left.editing && left.changes.notes === form.notes) dropDraft(draftName);
         setNotesSaved(true);
         setTimeout(() => setNotesSaved(false), 1500);
       }
@@ -4143,6 +4192,7 @@ function JobDetail({ region, job, resumeDb, formatting, glossary, library, jobs,
     for (const type of ["resume", "cover"]) for (const ext of ["html", "pdf"]) ghDeleteFile(`data/files/${region}_${job.id}_${type}.${ext}`).catch(() => {
     });
     const updated = jobs.filter((j) => j.id !== job.id);
+    dropDraft(draftName);
     setJobs(updated);
     onBack();
     await saveJson(`${region}:jobs`, updated);
@@ -4211,15 +4261,20 @@ function anthropicText(data) {
   return (data && data.content || []).filter((b) => b.type === "text").map((b) => b.text).join("");
 }
 function WatchdogTab({ region, jobs, setJobs, resumeDb, onOpenKey, openSettings }) {
-  const [step, setStep] = useState("setup");
+  const [was] = useState(() => keptDraft(`alerts:${region}`));
+  const [step, setStep] = useState(was?.step === "review" ? "review" : "setup");
   const [profile, setProfile] = useState("");
-  const [pastedText, setPastedText] = useState("");
-  const [found, setFound] = useState([]);
-  const [selected, setSelected] = useState(/* @__PURE__ */ new Set());
-  const [msg, setMsg] = useState("");
+  const [pastedText, setPastedText] = useState(was?.pastedText ?? "");
+  const [found, setFound] = useState(was?.found ?? []);
+  const [selected, setSelected] = useState(was?.selected ?? /* @__PURE__ */ new Set());
+  const [msg, setMsg] = useState(was?.msg ?? "");
   const [adding, setAdding] = useState(false);
   const [added, setAdded] = useState([]);
-  useSettingsDraft(step !== "done" && (Boolean(pastedText.trim()) || found.length > 0));
+  useSettingsDraft(step !== "done" && (Boolean(pastedText.trim()) || found.length > 0), `alerts:${region}`, { step, pastedText, found, selected, msg });
+  const typedProfile = useRef(null);
+  useEffect(() => () => {
+    if (typedProfile.current !== null) saveText("watchdogProfile", typedProfile.current);
+  }, []);
   const DEFAULT_PROFILE = "Edit this profile to describe yourself in 2-3 sentences. Include: degree, key skills, relevant experience, target roles, and languages. This is used to score and match jobs — the more specific, the better the results.";
   const [profileOk, setProfileOk] = useState(false);
   const [profileErr, setProfileErr] = useState(null);
@@ -4498,8 +4553,12 @@ For each job return: company, role (the exact title on the career page), locatio
       id: "al-profile",
       rows: 3,
       value: profile,
-      onChange: (e) => setProfile(e.target.value),
+      onChange: (e) => {
+        setProfile(e.target.value);
+        if (profileOk) typedProfile.current = e.target.value;
+      },
       onBlur: (e) => {
+        typedProfile.current = null;
         if (profileOk) saveText("watchdogProfile", e.target.value);
       },
       "aria-describedby": "al-profile-hint",
@@ -4673,7 +4732,7 @@ function InsightsTab({ jobs, regionName, onWorking, onAdd, desk }) {
   const eq2 = p.offers + p.working + p.inProgress + p.noOffer;
   const mark = (a, b) => a === b ? /* @__PURE__ */ React.createElement("span", { className: "ok" }, "✓") : /* @__PURE__ */ React.createElement("span", { className: "bad" }, T(`✗ 差 ${Math.abs(a - b)}`, `✗ off by ${Math.abs(a - b)}`));
   const share = (n) => p.apps ? Math.round(n / p.apps * 100) + "%" : "—";
-  return /* @__PURE__ */ React.createElement("div", { className: "insights-view" }, /* @__PURE__ */ React.createElement(PageHead, { title: T("数据", "Insights") }), /* @__PURE__ */ React.createElement("section", { className: "month-line", "aria-labelledby": "month-h" }, /* @__PURE__ */ React.createElement("h2", { id: "month-h" }, T("本月", "This month")), /* @__PURE__ */ React.createElement("ul", { className: "month-figures" }, /* @__PURE__ */ React.createElement("li", { "data-entry": "tile" }, /* @__PURE__ */ React.createElement("b", null, monthSent), /* @__PURE__ */ React.createElement("span", null, T("份已投", "sent"))), /* @__PURE__ */ React.createElement("li", { "data-entry": "tile" }, /* @__PURE__ */ React.createElement("b", null, monthPrepared), /* @__PURE__ */ React.createElement("span", null, T("份材料备好", monthPrepared === 1 ? "kit prepared" : "kits prepared"))), /* @__PURE__ */ React.createElement("li", { "data-entry": "tile" }, /* @__PURE__ */ React.createElement("b", null, monthReplies), /* @__PURE__ */ React.createElement("span", null, T("份有回复", monthReplies === 1 ? "reply" : "replies"))))), cecShown() && !workingJobs.length && /* @__PURE__ */ React.createElement("p", { className: "cec-empty" }, T("CEC 工时：尚无在职记录", "CEC hours: no working jobs recorded yet"), " · ", /* @__PURE__ */ React.createElement("a", { href: "#hours-how" }, T("工时如何计算", "How hours are counted")), /* @__PURE__ */ React.createElement("span", { id: "hours-how" }, T("每周所有工作合计最多计 30 小时。", "At most 30 hours count per week across all jobs."))), cecShown() && !!workingJobs.length && /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("section", { className: "plate", "aria-labelledby": "ins-h" }, /* @__PURE__ */ React.createElement("svg", { className: "ledger-mark", hidden: true, width: "64", height: "64", viewBox: "0 0 28 28", "aria-hidden": "true" }, /* @__PURE__ */ React.createElement("circle", { cx: "14", cy: "14", r: "12.2", fill: "none", stroke: "currentColor", strokeWidth: "1.2" }), /* @__PURE__ */ React.createElement("circle", { cx: "14", cy: "14", r: "10", fill: "none", stroke: "currentColor", strokeWidth: ".6" }), /* @__PURE__ */ React.createElement("path", { d: "M14 7.5v6.5l4 2.5", fill: "none", stroke: "currentColor", strokeWidth: "1.5", strokeLinecap: "round" })), /* @__PURE__ */ React.createElement("div", { className: "plate-in" }, /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("h2", { id: "ins-h", className: "display", tabIndex: -1 }, T(`CEC 工时 ${fmtNum(c.total)} / ${fmtNum(CEC_TARGET)}`, `${fmtNum(c.total)} of ${fmtNum(CEC_TARGET)} CEC hours`)), /* @__PURE__ */ React.createElement("p", { className: "cec-eta" }, c.eta ? T(`预计 ${fmtDate(c.eta)} 数满`, `Target reached ${fmtDate(c.eta)}`) : T("填写入职日期和工时后开始计数", "Add dates and weekly hours to count"))), /* @__PURE__ */ React.createElement("div", { className: "sum-bar", "aria-hidden": "true" }, segs.map((x, i) => /* @__PURE__ */ React.createElement("span", { key: x.id, style: { width: Math.min(100, x.hours / CEC_TARGET * 100) + "%", background: segColours[i] } }))), /* @__PURE__ */ React.createElement("details", { className: "cec-details" }, /* @__PURE__ */ React.createElement("summary", null, T("查看详情", "Details")), "          ", /* @__PURE__ */ React.createElement("div", { className: "plate-head" }, /* @__PURE__ */ React.createElement("p", { className: "eyebrow" }, T("数据", "Insights"), " · ", regionName), /* @__PURE__ */ React.createElement("button", { type: "button", className: "btn", onClick: onWorking }, workingJobs.length ? T(`在职岗位（${workingJobs.length}）`, `Working jobs (${workingJobs.length})`) : T("把一个岗位标为在职", "Mark a job as Working"))), segs.length > 0 && /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("details", { className: "hours-breakdown" }, /* @__PURE__ */ React.createElement("summary", null, T("各岗位工时", "Hours by job")), /* @__PURE__ */ React.createElement("ul", { className: "sum-legend" }, segs.map((x, i) => /* @__PURE__ */ React.createElement("li", { key: x.id }, /* @__PURE__ */ React.createElement("i", { style: { background: segColours[i] } }), /* @__PURE__ */ React.createElement("span", null, x.label), " ", /* @__PURE__ */ React.createElement("b", null, fmtNum(x.hours), " h"))), /* @__PURE__ */ React.createElement("li", null, /* @__PURE__ */ React.createElement("i", { className: "track" }), /* @__PURE__ */ React.createElement("span", null, T("还差", "still to count")), " ", /* @__PURE__ */ React.createElement("b", null, fmtNum(c.remain), " h"))), /* @__PURE__ */ React.createElement("p", { className: "sum-eq" }, segs.map((x) => `${x.company || x.label} ${fmtNum(x.hours)} h`).join(" + "), " = ", fmtNum(counted), " h ", T("已计入", "counted"), " ", Math.abs(off) <= 1 ? /* @__PURE__ */ React.createElement("span", { className: "ok" }, "✓") : /* @__PURE__ */ React.createElement("span", { className: "bad" }, T(`✗ 差 ${Math.abs(off)} h`, `✗ off by ${Math.abs(off)} h`)), " · ", fmtNum(c.capped), " h ", T("超出每周上限、不计入", "above the weekly cap not counted")))), (bad.length > 0 || noType.length > 0) && /* @__PURE__ */ React.createElement("ul", { className: "plate-notes" }, bad.length > 0 && /* @__PURE__ */ React.createElement("li", null, T(`${bad.length} 个在职岗位的 NOC 不在 TEER 1–3，它的工时不计入`, `${bad.length} working ${plural(bad.length, "job has", "jobs have")} a NOC outside TEER 1–3 — ${plural(bad.length, "its", "their")} hours are not counted`)), noType.length > 0 && /* @__PURE__ */ React.createElement("li", null, T(`${noType.length} 个在职岗位没填雇佣类型——承包人的工时不计入`, `${noType.length} working ${plural(noType.length, "job has", "jobs have")} no employment type — contractor hours don’t count`))), /* @__PURE__ */ React.createElement("details", { className: "hours-help" }, /* @__PURE__ */ React.createElement("summary", null, T("怎么算", "How hours are counted")), /* @__PURE__ */ React.createElement("p", null, lede), /* @__PURE__ */ React.createElement("p", null, T(
+  return /* @__PURE__ */ React.createElement("div", { className: "insights-view" }, /* @__PURE__ */ React.createElement(PageHead, { title: T("数字", "Numbers") }), /* @__PURE__ */ React.createElement("section", { className: "month-line", "aria-labelledby": "month-h" }, /* @__PURE__ */ React.createElement("h2", { id: "month-h" }, T("本月", "This month")), /* @__PURE__ */ React.createElement("ul", { className: "month-figures" }, /* @__PURE__ */ React.createElement("li", { "data-entry": "tile" }, /* @__PURE__ */ React.createElement("b", null, monthSent), /* @__PURE__ */ React.createElement("span", null, T("份已投", "sent"))), /* @__PURE__ */ React.createElement("li", { "data-entry": "tile" }, /* @__PURE__ */ React.createElement("b", null, monthPrepared), /* @__PURE__ */ React.createElement("span", null, T("份材料备好", monthPrepared === 1 ? "kit prepared" : "kits prepared"))), /* @__PURE__ */ React.createElement("li", { "data-entry": "tile" }, /* @__PURE__ */ React.createElement("b", null, monthReplies), /* @__PURE__ */ React.createElement("span", null, T("份有回复", monthReplies === 1 ? "reply" : "replies"))))), cecShown() && !workingJobs.length && /* @__PURE__ */ React.createElement("p", { className: "cec-empty" }, T("CEC 工时：尚无在职记录", "CEC hours: no working jobs recorded yet"), " · ", /* @__PURE__ */ React.createElement("a", { href: "#hours-how" }, T("工时如何计算", "How hours are counted")), /* @__PURE__ */ React.createElement("span", { id: "hours-how" }, T("每周所有工作合计最多计 30 小时。", "At most 30 hours count per week across all jobs."))), cecShown() && !!workingJobs.length && /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("section", { className: "plate", "aria-labelledby": "ins-h" }, /* @__PURE__ */ React.createElement("svg", { className: "ledger-mark", hidden: true, width: "64", height: "64", viewBox: "0 0 28 28", "aria-hidden": "true" }, /* @__PURE__ */ React.createElement("circle", { cx: "14", cy: "14", r: "12.2", fill: "none", stroke: "currentColor", strokeWidth: "1.2" }), /* @__PURE__ */ React.createElement("circle", { cx: "14", cy: "14", r: "10", fill: "none", stroke: "currentColor", strokeWidth: ".6" }), /* @__PURE__ */ React.createElement("path", { d: "M14 7.5v6.5l4 2.5", fill: "none", stroke: "currentColor", strokeWidth: "1.5", strokeLinecap: "round" })), /* @__PURE__ */ React.createElement("div", { className: "plate-in" }, /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("h2", { id: "ins-h", className: "display", tabIndex: -1 }, T(`CEC 工时 ${fmtNum(c.total)} / ${fmtNum(CEC_TARGET)}`, `${fmtNum(c.total)} of ${fmtNum(CEC_TARGET)} CEC hours`)), /* @__PURE__ */ React.createElement("p", { className: "cec-eta" }, c.eta ? T(`预计 ${fmtDate(c.eta)} 数满`, `Target reached ${fmtDate(c.eta)}`) : T("填写入职日期和工时后开始计数", "Add dates and weekly hours to count"))), /* @__PURE__ */ React.createElement("div", { className: "sum-bar", "aria-hidden": "true" }, segs.map((x, i) => /* @__PURE__ */ React.createElement("span", { key: x.id, style: { width: Math.min(100, x.hours / CEC_TARGET * 100) + "%", background: segColours[i] } }))), /* @__PURE__ */ React.createElement("details", { className: "cec-details" }, /* @__PURE__ */ React.createElement("summary", null, T("查看详情", "Details")), "          ", /* @__PURE__ */ React.createElement("div", { className: "plate-head" }, /* @__PURE__ */ React.createElement("p", { className: "eyebrow" }, T("数字", "Numbers"), " · ", regionName), /* @__PURE__ */ React.createElement("button", { type: "button", className: "btn", onClick: onWorking }, workingJobs.length ? T(`在职岗位（${workingJobs.length}）`, `Working jobs (${workingJobs.length})`) : T("把一个岗位标为在职", "Mark a job as Working"))), segs.length > 0 && /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("details", { className: "hours-breakdown" }, /* @__PURE__ */ React.createElement("summary", null, T("各岗位工时", "Hours by job")), /* @__PURE__ */ React.createElement("ul", { className: "sum-legend" }, segs.map((x, i) => /* @__PURE__ */ React.createElement("li", { key: x.id }, /* @__PURE__ */ React.createElement("i", { style: { background: segColours[i] } }), /* @__PURE__ */ React.createElement("span", null, x.label), " ", /* @__PURE__ */ React.createElement("b", null, fmtNum(x.hours), " h"))), /* @__PURE__ */ React.createElement("li", null, /* @__PURE__ */ React.createElement("i", { className: "track" }), /* @__PURE__ */ React.createElement("span", null, T("还差", "still to count")), " ", /* @__PURE__ */ React.createElement("b", null, fmtNum(c.remain), " h"))), /* @__PURE__ */ React.createElement("p", { className: "sum-eq" }, segs.map((x) => `${x.company || x.label} ${fmtNum(x.hours)} h`).join(" + "), " = ", fmtNum(counted), " h ", T("已计入", "counted"), " ", Math.abs(off) <= 1 ? /* @__PURE__ */ React.createElement("span", { className: "ok" }, "✓") : /* @__PURE__ */ React.createElement("span", { className: "bad" }, T(`✗ 差 ${Math.abs(off)} h`, `✗ off by ${Math.abs(off)} h`)), " · ", fmtNum(c.capped), " h ", T("超出每周上限、不计入", "above the weekly cap not counted")))), (bad.length > 0 || noType.length > 0) && /* @__PURE__ */ React.createElement("ul", { className: "plate-notes" }, bad.length > 0 && /* @__PURE__ */ React.createElement("li", null, T(`${bad.length} 个在职岗位的 NOC 不在 TEER 1–3，它的工时不计入`, `${bad.length} working ${plural(bad.length, "job has", "jobs have")} a NOC outside TEER 1–3 — ${plural(bad.length, "its", "their")} hours are not counted`)), noType.length > 0 && /* @__PURE__ */ React.createElement("li", null, T(`${noType.length} 个在职岗位没填雇佣类型——承包人的工时不计入`, `${noType.length} working ${plural(noType.length, "job has", "jobs have")} no employment type — contractor hours don’t count`))), /* @__PURE__ */ React.createElement("details", { className: "hours-help" }, /* @__PURE__ */ React.createElement("summary", null, T("怎么算", "How hours are counted")), /* @__PURE__ */ React.createElement("p", null, lede), /* @__PURE__ */ React.createElement("p", null, T(
     "计入的是状态为「在职·计工时」、填了入职日期和每周工时的岗位，从入职日算到离职日（没有离职日就算到今天）；NOC 不在 TEER 1–3 的岗位不计入。",
     "Counts jobs marked Working that have a start date and weekly hours, from the start date to the end date (or today); a job whose NOC is outside TEER 1–3 is left out."
   ))))))), !tracked.length ? /* @__PURE__ */ React.createElement("div", { className: "empty" }, /* @__PURE__ */ React.createElement("h2", null, inCanada() ? T("还没有投递", "No applications yet") : T(`${regionName}还没有投递`, `No applications in ${regionName} yet`)), /* @__PURE__ */ React.createElement("p", null, T("加几条职位之后，这里会画出它们走到了哪一步。", "Once you add some jobs, this page draws where each of them stands.")), /* @__PURE__ */ React.createElement(Btn, { variant: inCanada() ? "secondary" : "primary", onClick: onAdd }, T("添加职位", "Add job"))) : /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("details", { className: "insights-extra", open: true }, /* @__PURE__ */ React.createElement("summary", null, T("申请统计", "Application statistics"), /* @__PURE__ */ React.createElement(Icon, { name: "down", size: 14 })), /* @__PURE__ */ React.createElement("div", { className: "stats" }, /* @__PURE__ */ React.createElement("div", { className: "stat", "data-entry": "tile" }, /* @__PURE__ */ React.createElement("span", { className: "big" }, stats.total), /* @__PURE__ */ React.createElement("span", { className: "lbl" }, T("追踪中", "tracked")), /* @__PURE__ */ React.createElement("small", { className: "amt" }, T(`${p.interested} 条待投`, `${p.interested} to apply`))), /* @__PURE__ */ React.createElement("div", { className: "stat", "data-entry": "tile" }, /* @__PURE__ */ React.createElement("span", { className: "big" }, stats.last7), /* @__PURE__ */ React.createElement("span", { className: "lbl" }, T("本周新增", "added this week")), /* @__PURE__ */ React.createElement("small", { className: "amt" }, T(`30 天内 ${stats.last30}`, `${stats.last30} in 30 days`))), /* @__PURE__ */ React.createElement("div", { className: "stat", "data-entry": "tile" }, /* @__PURE__ */ React.createElement("span", { className: "big" }, stats.responseRate, "%"), /* @__PURE__ */ React.createElement("span", { className: "lbl" }, T("回应率", "response rate")), /* @__PURE__ */ React.createElement("small", { className: "amt" }, T(`基于 ${stats.applied} 条已投`, `of ${stats.applied} applied`))), /* @__PURE__ */ React.createElement("div", { className: "stat", "data-entry": "tile" }, /* @__PURE__ */ React.createElement("span", { className: "big" }, stats.offerRate, "%"), /* @__PURE__ */ React.createElement("span", { className: "lbl" }, T("Offer 率", "offer rate")), /* @__PURE__ */ React.createElement("small", null, T(`基于 ${stats.applied} 条已投`, `of ${stats.applied} sent`)))), /* @__PURE__ */ React.createElement("div", { className: "insights-grid" }, /* @__PURE__ */ React.createElement("section", { className: "chart", "aria-labelledby": "pipe-h" }, /* @__PURE__ */ React.createElement("div", { className: "ch-head" }, /* @__PURE__ */ React.createElement("h2", { id: "pipe-h" }, T("申请进展", "Applications")), /* @__PURE__ */ React.createElement("div", { className: "seg", role: "group", "aria-label": T("显示方式", "Show as") }, /* @__PURE__ */ React.createElement("button", { type: "button", "aria-pressed": view === "chart", onClick: () => setView("chart") }, T("图", "Chart")), /* @__PURE__ */ React.createElement("button", { type: "button", "aria-pressed": view === "table", onClick: () => setView("table") }, T("表", "Table"))), /* @__PURE__ */ React.createElement("p", null, T("每条投递只按它现在的状态算一次。", "Each application counted once, at its current status."))), p.interested > 0 && /* @__PURE__ */ React.createElement("p", { className: "chart-note" }, T(`另有 ${p.interested} 条感兴趣、还没投`, `+${p.interested} interested, not applied yet`)), view === "chart" ? p.apps > 0 ? /* @__PURE__ */ React.createElement(PipelineChart, { p, titleId: "pipe-h", eqId: "pipe-eq" }) : /* @__PURE__ */ React.createElement("p", { className: "hint" }, T("还没有投出去的申请。", "No applications sent yet.")) : /* @__PURE__ */ React.createElement("div", { className: "tablewrap" }, /* @__PURE__ */ React.createElement("table", { className: "data" }, /* @__PURE__ */ React.createElement("thead", null, /* @__PURE__ */ React.createElement("tr", null, /* @__PURE__ */ React.createElement("th", { scope: "col" }, T("阶段", "Stage")), /* @__PURE__ */ React.createElement("th", { scope: "col", className: "num" }, T("申请数", "Applications")), /* @__PURE__ */ React.createElement("th", { scope: "col", className: "num" }, T("占比", "Share")))), /* @__PURE__ */ React.createElement("tbody", null, /* @__PURE__ */ React.createElement("tr", null, /* @__PURE__ */ React.createElement("td", null, T("申请", "Applications")), /* @__PURE__ */ React.createElement("td", { className: "num" }, p.apps), /* @__PURE__ */ React.createElement("td", { className: "num" }, share(p.apps))), /* @__PURE__ */ React.createElement("tr", null, /* @__PURE__ */ React.createElement("td", { className: "sub" }, T("未回复", "No answer")), /* @__PURE__ */ React.createElement("td", { className: "num" }, p.noAnswer), /* @__PURE__ */ React.createElement("td", { className: "num" }, share(p.noAnswer))), /* @__PURE__ */ React.createElement("tr", null, /* @__PURE__ */ React.createElement("td", { className: "sub" }, T("被拒", "Rejected")), /* @__PURE__ */ React.createElement("td", { className: "num" }, p.rejected), /* @__PURE__ */ React.createElement("td", { className: "num" }, share(p.rejected))), /* @__PURE__ */ React.createElement("tr", null, /* @__PURE__ */ React.createElement("td", { className: "sub" }, T("面试", "Interviews")), /* @__PURE__ */ React.createElement("td", { className: "num" }, p.interviews), /* @__PURE__ */ React.createElement("td", { className: "num" }, share(p.interviews))), /* @__PURE__ */ React.createElement("tr", null, /* @__PURE__ */ React.createElement("td", { className: "sub sub2" }, T("Offer", "Offers")), /* @__PURE__ */ React.createElement("td", { className: "num" }, p.offers), /* @__PURE__ */ React.createElement("td", { className: "num" }, share(p.offers))), /* @__PURE__ */ React.createElement("tr", null, /* @__PURE__ */ React.createElement("td", { className: "sub sub2" }, T("在职", "Working")), /* @__PURE__ */ React.createElement("td", { className: "num" }, p.working), /* @__PURE__ */ React.createElement("td", { className: "num" }, share(p.working))), /* @__PURE__ */ React.createElement("tr", null, /* @__PURE__ */ React.createElement("td", { className: "sub sub2" }, T("进行中", "In progress")), /* @__PURE__ */ React.createElement("td", { className: "num" }, p.inProgress), /* @__PURE__ */ React.createElement("td", { className: "num" }, share(p.inProgress))), /* @__PURE__ */ React.createElement("tr", null, /* @__PURE__ */ React.createElement("td", { className: "sub sub2" }, T("无 Offer", "No offer")), /* @__PURE__ */ React.createElement("td", { className: "num" }, p.noOffer), /* @__PURE__ */ React.createElement("td", { className: "num" }, share(p.noOffer))), p.other > 0 && /* @__PURE__ */ React.createElement("tr", null, /* @__PURE__ */ React.createElement("td", { className: "sub" }, T("其他状态", "Other status")), /* @__PURE__ */ React.createElement("td", { className: "num" }, p.other), /* @__PURE__ */ React.createElement("td", { className: "num" }, share(p.other))), /* @__PURE__ */ React.createElement("tr", null, /* @__PURE__ */ React.createElement("td", null, T("感兴趣（还没投）", "Interested (not applied)")), /* @__PURE__ */ React.createElement("td", { className: "num" }, p.interested), /* @__PURE__ */ React.createElement("td", { className: "num" }, "—"))))), /* @__PURE__ */ React.createElement("p", { className: "chart-eq", id: "pipe-eq" }, T(`${p.apps} 条申请 = ${p.noAnswer} 未回复 + ${p.rejected} 被拒 + ${p.interviews} 面试`, `${p.apps} ${p.apps === 1 ? "application" : "applications"} = ${p.noAnswer} no answer + ${p.rejected} rejected + ${p.interviews} ${p.interviews === 1 ? "interview" : "interviews"}`), p.other > 0 ? T(` + ${p.other} 其他状态`, ` + ${p.other} other status`) : "", " ", mark(eq1, p.apps), " · ", T(`${p.interviews} 面试 = ${p.offers} Offer + ${p.working} 在职 + ${p.inProgress} 进行中 + ${p.noOffer} 无 Offer`, `${p.interviews} ${p.interviews === 1 ? "interview" : "interviews"} = ${p.offers} ${p.offers === 1 ? "offer" : "offers"} + ${p.working} working + ${p.inProgress} in progress + ${p.noOffer} no offer`), " ", mark(eq2, p.interviews))), /* @__PURE__ */ React.createElement("div", { className: "insights-side" }, stats.upcoming.length > 0 && /* @__PURE__ */ React.createElement("section", { className: "card", "aria-labelledby": "ins-due" }, /* @__PURE__ */ React.createElement("div", { className: "card-head" }, /* @__PURE__ */ React.createElement("h2", { id: "ins-due" }, T("即将截止", "Upcoming deadlines"))), /* @__PURE__ */ React.createElement("ul", { className: "rows" }, stats.upcoming.map((j) => /* @__PURE__ */ React.createElement("li", { key: j.id, "data-entry": "row" }, /* @__PURE__ */ React.createElement("span", { className: "deadline-date" }, ledgerDate(j.applicationDeadline)), /* @__PURE__ */ React.createElement("span", { className: "deadline-job" }, j.role, " ", /* @__PURE__ */ React.createElement("small", null, "· ", j.company)))))), stats.topCos.length > 0 && /* @__PURE__ */ React.createElement("section", { className: "card", "aria-labelledby": "ins-cos" }, /* @__PURE__ */ React.createElement("div", { className: "card-head" }, /* @__PURE__ */ React.createElement("h2", { id: "ins-cos" }, T("投递最多的公司", "Top companies"))), /* @__PURE__ */ React.createElement("ul", { className: "company-chips" }, stats.topCos.map(([co, n]) => /* @__PURE__ */ React.createElement("li", { key: co, "data-entry": "chip" }, /* @__PURE__ */ React.createElement("span", null, co), /* @__PURE__ */ React.createElement("b", null, "×", n))))))))));
@@ -4698,8 +4757,9 @@ const RESUME_CHECKS = [
 function DiagSection({ num, title, hint, children }) {
   return /* @__PURE__ */ React.createElement("section", { className: "card diag", "aria-labelledby": `diag-${num}` }, /* @__PURE__ */ React.createElement("p", { className: "eyebrow" }, T(`第 ${num} 步，共 6 步`, `Step ${num} of 6`)), /* @__PURE__ */ React.createElement("h2", { id: `diag-${num}` }, title), hint && /* @__PURE__ */ React.createElement("p", { className: "hint" }, hint), children);
 }
-function DiagList({ items, onAdd, onRemove, onToggle, placeholder, checkable, label }) {
-  const [draft, setDraft] = useState("");
+function DiagList({ items, onAdd, onRemove, onToggle, placeholder, checkable, label, name }) {
+  const [draft, setDraft] = useState(() => keptDraft(`diag:${name}`) ?? "");
+  useSettingsDraft(Boolean(draft.trim()), `diag:${name}`, draft);
   const add = () => {
     const t = draft.trim();
     if (!t) return;
@@ -4713,13 +4773,14 @@ function DiagList({ items, onAdd, onRemove, onToggle, placeholder, checkable, la
 }
 function DiagnosisTab({ diagnosis, setDiagnosis }) {
   const d = diagnosis || DIAG_DEFAULT();
-  useSettingsDraft(diagnosis !== null && !SafeMerge.same(diagnosis, baseCache[PATHS.diagnosis]));
+  useSettingsDraft(diagnosis !== null && !SafeMerge.same(diagnosis, baseCache[PATHS.diagnosis]), "diagnosis", true);
   const [saving, setSaving] = useState(false);
   const [savedFlash, setSavedFlash] = useState(false);
   const patch = (p) => setDiagnosis({ ...d, ...p });
   const patchTarget = (p) => patch({ target: { ...d.target, ...p } });
   const patchResume = (p) => patch({ resume: { ...d.resume, ...p } });
   const listOps = (key, checkable) => ({
+    name: key,
     onAdd: (t) => patch({ [key]: [...d[key] || [], { id: newId(), text: t, ...checkable ? { done: false } : {} }] }),
     onRemove: (id) => patch({ [key]: (d[key] || []).filter((x) => x.id !== id) }),
     onToggle: (id) => patch({ [key]: (d[key] || []).map((x) => x.id === id ? { ...x, done: !x.done } : x) })
@@ -4730,6 +4791,7 @@ function DiagnosisTab({ diagnosis, setDiagnosis }) {
       const next = { ...d, updatedAt: (/* @__PURE__ */ new Date()).toISOString() };
       setDiagnosis(next);
       await saveJson("diagnosis", next);
+      if (SafeMerge.same(next, baseCache[PATHS.diagnosis])) dropDraft("diagnosis");
       setSaving(false);
       setSavedFlash(true);
       setTimeout(() => setSavedFlash(false), 1800);

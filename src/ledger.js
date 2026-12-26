@@ -57,8 +57,9 @@ const Ledger = (() => {
     const records = new Map(progress.map(r => [r.id,r]));
     const linked = new Map(kits.filter(k => k.jobRef?.region === region).map(k => [String(k.jobRef.id), records.get(k.id)]));
     return [...jobs.map(job => {
-      const record = linked.get(String(job.id));
-      return job.status === 'interested' && record?.appliedAt ? {...job, status:linkedStatus(record) || 'applied', appliedAt:record.appliedAt} : job;
+      const record = linked.get(String(job.id)), status = job.status || 'interested';
+      if (!job.status && !record?.appliedAt) return {...job, status};   // no status: never marked sent, as on Today
+      return status === 'interested' && record?.appliedAt ? {...job, status:linkedStatus(record) || 'applied', appliedAt:record.appliedAt} : job;
     }), ...sentKits(jobs, kits, progress, region).map(r => r.job)];
   }
   function linkedStatus(record, previous = {}) {
