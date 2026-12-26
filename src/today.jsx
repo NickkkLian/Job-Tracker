@@ -21,17 +21,19 @@ const jobLink = job => job.postingUrl || job.url || (ApplyKits.url(job.applyMeth
 const teerNumber = job => cecShown() ? teerOf(job.noc) : '';
 const plainTier = id => id ? T(`第 ${id.slice(1)} 梯队`, `Tier ${id.slice(1)}`) : T('未分级','No tier');
 
-// Every record of the region with its group, state and dates
+// Every record of the region with its group, state and dates, then every sent kit that has no record of its own
 function bookRows(jobs, region, desk) {
   const kits = new Map(desk.kits.filter(k => k.jobRef?.region === region).map(k => [String(k.jobRef.id), k]));
   const records = new Map(desk.progress.map(r => [r.id, r]));
-  return jobs.map(job => {
+  const own = jobs.map(job => {
     const kit = kits.get(String(job.id)), record = kit && records.get(kit.id) || {};
     const state = Ledger.state(kit, record, job);
     const group = Book.group(job, state);
     const stamp = record.appliedAt || job.appliedAt || '';
     return {job, kit, record, state, group, where: group === 'sent' ? Book.where(state, record.outcome) : '', stamp, day: group === 'sent' ? Book.dayOf(stamp) : ''};
   });
+  return [...own, ...Ledger.sentKits(jobs, desk.kits, desk.progress, region).map(r => ({job: r.job, kit: r.kit, record: r.record, kitOnly: true,
+    state: r.state, group: 'sent', where: Book.where(r.state, r.record.outcome), stamp: r.sentAt, day: Book.dayOf(r.sentAt)}))];
 }
 
 // What waits for the person, for the sheet and for the page that lists all of it
@@ -185,17 +187,17 @@ function TodayTab({region, jobs, setJobs, desk, onOpen, go, resumeDb, formatting
 
   const row = r => {
     const job = r.job, role = job.role || T('（无职位名）','(no title)'), company = job.company || T('（无公司）','(no company)'), teer = teerNumber(job);
-    const when = r.group === 'sent' ? view.sort === 'day' && !query && r.day && Book.daysBetween(r.day, today) < 14 ? Book.timeOf(r.stamp) : shortDay(r.day) : shortDay(job.applicationDeadline);
+    const when = r.group === 'sent' ? view.sort === 'day' && !query && r.day && Book.daysBetween(r.day, today) < 14 ? r.kitOnly ? '' : Book.timeOf(r.stamp) : shortDay(r.day) : shortDay(job.applicationDeadline);
     const stand = r.group === 'sent' ? whereName(r.where) : r.group === 'wait' ? needName(Book.need(job)) || T('材料已备','Papers ready') : r.group === 'hold' ? String(job.hold) : job.applicationDeadline ? T('有截止日','Has a closing date') : job.dateAdded ? T(`收藏于 ${shortDay(job.dateAdded)}`, `Saved ${shortDay(job.dateAdded)}`) : '';
     return <li key={job.id} className="job application-row" data-status={job.status} data-job={job.id} data-entry="row">
-      <button type="button" className="job-open" title={`${company} · ${role}`} onClick={() => onOpen(job.id)}>
+      <button type="button" className="job-open" title={`${company} · ${role}`} onClick={() => r.kitOnly ? location.hash = kitHref(r.kit) : onOpen(job.id)}>
         <span className="when">{when}</span><b className="job-sub">{company}</b><span className="role">{role}{teer && <i className="cl" title={`TEER ${teer}`}>{teer}</i>}</span><span className={`stand${['talking','offer'].includes(r.where) ? ' hot' : ''}`}>{stand}</span>
       </button>
-      <details className="job-move" onKeyDown={e => {
+      {!r.kitOnly && <details className="job-move" onKeyDown={e => {
         const d = e.currentTarget, buttons = [...d.querySelectorAll('[data-move-status]')];
         if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); d.open = false; d.querySelector('summary').focus(); }
         if (['ArrowDown','ArrowUp','Home','End'].includes(e.key)) { e.preventDefault(); d.open = true; const i = buttons.indexOf(document.activeElement); buttons[e.key === 'Home' ? 0 : e.key === 'End' ? buttons.length - 1 : (i + (e.key === 'ArrowDown' ? 1 : -1) + buttons.length) % buttons.length]?.focus(); }
-      }} onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) e.currentTarget.open = false; }}><summary aria-label={T(`移动「${role}」到…`, `Move ${role} to…`)}><Icon name="dots"/></summary><div className="move-options" role="group" aria-label={T('移至状态','Move to status')}>{STATUSES.filter(st => st.id !== job.status).map(st => <button type="button" key={st.id} data-move-status={st.id} onClick={e => { e.currentTarget.closest('details').open = false; updateStatus(job.id, st.id); }}>{stName(st)}</button>)}</div></details>
+      }} onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) e.currentTarget.open = false; }}><summary aria-label={T(`移动「${role}」到…`, `Move ${role} to…`)}><Icon name="dots"/></summary><div className="move-options" role="group" aria-label={T('移至状态','Move to status')}>{STATUSES.filter(st => st.id !== job.status).map(st => <button type="button" key={st.id} data-move-status={st.id} onClick={e => { e.currentTarget.closest('details').open = false; updateStatus(job.id, st.id); }}>{stName(st)}</button>)}</div></details>}
     </li>;
   };
   const names = list => { const u = [...new Set(list.map(r => r.job.company))]; return u.slice(0, 6).join(', ') + (u.length > 6 ? T(` 等 ${u.length} 家`, ` and ${u.length - 6} more`) : ''); };
@@ -206,7 +208,7 @@ function TodayTab({region, jobs, setJobs, desk, onOpen, go, resumeDb, formatting
   const jobsCount = list => countOf(list.length, '个职位', 'job');
 
   const body = () => {
-    if (!hits.length) return <div className="empty"><h2>{!jobs.length ? T(`${rName(REGION_BY[region])}还没有申请`, `No applications in ${rName(REGION_BY[region])} yet`) : filtered ? T('没有符合这些筛选条件的申请','No applications match these filters') : T('这一组还是空的','Nothing in this group')}</h2>{filtered ? <button type="button" className="btn" onClick={clear}>{T('清除筛选','Clear filters')}</button> : !jobs.length && <button type="button" className="btn" onClick={() => go('addjob')}>{T('添加职位','Add job')}</button>}</div>;
+    if (!hits.length) return <div className="empty"><h2>{!rows.length ? T(`${rName(REGION_BY[region])}还没有申请`, `No applications in ${rName(REGION_BY[region])} yet`) : filtered ? T('没有符合这些筛选条件的申请','No applications match these filters') : T('这一组还是空的','Nothing in this group')}</h2>{filtered ? <button type="button" className="btn" onClick={clear}>{T('清除筛选','Clear filters')}</button> : !jobs.length && <button type="button" className="btn" onClick={() => go('addjob')}>{T('添加职位','Add job')}</button>}</div>;
     if (query) return scopes.map(([k, label]) => { const list = hits.filter(r => r.group === k).sort(byName); return list.length ? section('q' + k, label, String(list.length), list, view.open['q' + k] ?? true) : null; });
     const map = new Map();
     if (view.sort === 'az') {

@@ -3177,26 +3177,28 @@ function PipelineChart({ p, titleId, eqId }) {
 function InsightsTab({ jobs, regionName, onWorking, onAdd, desk }) {
   const [view, setView] = useState('chart');
   const monthRows=Ledger.entries(jobs,desk.kits,desk.progress,regionNow);
-  const monthSent=monthRows.filter(r=>Ledger.inPeriod(r.sentAt,'month')).length;
+  // the same applications as Today's "Sent": the records, and the sent kits that have no record (nothing is written)
+  const monthSent=monthRows.filter(r=>(!r.kit?.jobRef||r.kit.jobRef.region===regionNow)&&Ledger.inPeriod(r.sentAt,'month')).length;
+  const tracked = Ledger.applications(jobs,desk.kits,desk.progress,regionNow);
   const monthReplies=monthRows.filter(r=>Ledger.isReply(r)&&Ledger.inPeriod(r.record?.outcomeDate||r.job?.outcomeDate||r.job?.statusChangedAt,'month')).length;
   const monthPrepared=desk.kits.filter(k=>{return Ledger.inPeriod(k.preparedAt||k.handoff?.updatedAt,'month');}).length;
   const stats = useMemo(() => {
-    const total  = jobs.length;
-    const applied = jobs.filter(j => j.status !== 'interested').length;
+    const total  = tracked.length;
+    const applied = tracked.filter(j => j.status !== 'interested').length;
     // Working counts as a response and as an offer: a job you work in answered you and hired you (see pipelineCounts)
-    const responded = jobs.filter(j => ['interviewing','offered','working','interview_rejected'].includes(j.status)).length;
-    const offered   = jobs.filter(j => ['offered','working'].includes(j.status)).length;
+    const responded = tracked.filter(j => ['interviewing','offered','working','interview_rejected'].includes(j.status)).length;
+    const offered   = tracked.filter(j => ['offered','working'].includes(j.status)).length;
     const responseRate = applied ? Math.round(responded/applied*100) : 0;
     const offerRate    = applied ? Math.round(offered/applied*100) : 0;
     const now  = Date.now();
-    const last7  = jobs.filter(j=>now-new Date(j.dateAdded).getTime()<7*86400000).length;
-    const last30 = jobs.filter(j=>now-new Date(j.dateAdded).getTime()<30*86400000).length;
-    const coMap = {}; jobs.forEach(j=>{if(j.company) coMap[j.company]=(coMap[j.company]||0)+1;});
+    const last7  = tracked.filter(j=>now-new Date(j.dateAdded).getTime()<7*86400000).length;
+    const last30 = tracked.filter(j=>now-new Date(j.dateAdded).getTime()<30*86400000).length;
+    const coMap = {}; tracked.forEach(j=>{if(j.company) coMap[j.company]=(coMap[j.company]||0)+1;});
     const topCos = Object.entries(coMap).sort((a,b)=>b[1]-a[1]).slice(0,5);
-    const upcoming = jobs.filter(j=>j.status==='interested' && (ApplyKits.days(j.applicationDeadline,localISO(new Date())) ?? (new Date(j.applicationDeadline)>new Date() ? 0 : -1)) >= 0)
+    const upcoming = tracked.filter(j=>j.status==='interested' && (ApplyKits.days(j.applicationDeadline,localISO(new Date())) ?? (new Date(j.applicationDeadline)>new Date() ? 0 : -1)) >= 0)
       .sort((a,b)=>new Date(a.applicationDeadline)-new Date(b.applicationDeadline)).slice(0,5);
     return { responseRate, offerRate, last7, last30, topCos, total, applied, upcoming };
-  }, [jobs]);
+  }, [jobs, desk.kits, desk.progress]);
 
   // ── the signature panel: the CEC hours ledger. Every working job's counted hours add up to the total counted ──
   const c = cecHours(jobs);
@@ -3219,7 +3221,7 @@ function InsightsTab({ jobs, regionName, onWorking, onAdd, desk }) {
             `At ${fmtNum(c.weeklyRate)} hours a week you reach 1,560 on ${fmtDate(c.eta)}. Hours above 30 a week, across all jobs combined, do not count.`))
     : T('把在职岗位的状态设为「在职·计工时」，填上入职日期和每周工时，这里才开始计数。','Set a job to Working (CEC hours) with a start date and weekly hours to start counting.');
 
-  const p = pipelineCounts(jobs);
+  const p = pipelineCounts(tracked);
   const eq1 = p.noAnswer + p.rejected + p.interviews + p.other;
   const eq2 = p.offers + p.working + p.inProgress + p.noOffer;
   const mark = (a, b) => a === b ? <span className="ok">✓</span> : <span className="bad">{T(`✗ 差 ${Math.abs(a - b)}`, `✗ off by ${Math.abs(a - b)}`)}</span>;
@@ -3273,7 +3275,7 @@ function InsightsTab({ jobs, regionName, onWorking, onAdd, desk }) {
 
       </>}
 
-      {!jobs.length ? (
+      {!tracked.length ? (
         <div className="empty">
           <h2>{inCanada() ? T('还没有投递','No applications yet') : T(`${regionName}还没有投递`, `No applications in ${regionName} yet`)}</h2>
           <p>{T('加几条职位之后，这里会画出它们走到了哪一步。','Once you add some jobs, this page draws where each of them stands.')}</p>

@@ -24,8 +24,8 @@ const jobs=[
 // GitHub had not acknowledged when a page closed (assets/unsaved-copy.js), which would otherwise reach the next one.
 let made=0;const settings=()=>{const c={owner:'o',repo:`fixture-${process.pid}-${++made}`,token:'fictional-only'};return {'pha-config':c,'jobapp:connection':c,'pha-lang':'en'};};
 const browser=await launch();let passed=0,failed=0;
-async function scenario(name,fn){let p;try{
- const f=testPage(root,{seed:{[FILE]:jobs,'data/resumeSections.json':[],'data/library.json':[]},storage:settings()});
+async function scenario(name,fn,extra={}){let p;try{
+ const f=testPage(root,{seed:{[FILE]:jobs,'data/resumeSections.json':[],'data/library.json':[],...extra},storage:settings()});
  const html=path.join(f.dir,'index.html');fs.writeFileSync(html,fs.readFileSync(html,'utf8').replace('<head>','<head><meta name="settings-host" content="same-origin-v1"><meta name="settings-manager" content="/?app=Job-Tracker#keys-and-connections"><script>localStorage.clear()</script>'));
  p=await browser.open(f.url+'?tab=tracker',{width:1440,height:900});await p.until("document.querySelectorAll('.job-open').length>0",15000);
  await fn(p);assert.deepEqual(p.errors,[]);console.log('PASS '+name);passed++;
@@ -82,5 +82,37 @@ try{
   assert.ok(await p.eval('document.documentElement.scrollWidth<=innerWidth'));
   assert.ok(await p.eval("parseFloat(getComputedStyle(document.querySelector('#trk-search')).fontSize)>=16"));
  });
+ // applications that exist only as a sent kit, next to one whose kit is linked to a record
+ const kit=(id,jobRef)=>({id,company:`Kit ${id}`,role:'File Clerk',postingUrl:'https://example.com/job',resume:{path:`data/apply-kits/${id}/resume.pdf`},answers:[],steps:[],actions:[],...(jobRef?{jobRef}:{})});
+ const sent=(id,ago,extra={})=>({id,appliedAt:at(ago),appliedDate:day(ago),...extra});
+ const kits=[kit('linked',{region:'canada',id:'saved'}),kit('waiting'),kit('declined'),kit('unsent'),kit('elsewhere',{region:'australia',id:'x'})];
+ const progress=[sent('linked',2),sent('waiting',2),sent('declined',5,{outcome:'declined',outcomeDate:day(1),outcomeNote:''}),sent('elsewhere',2)];
+ await scenario('a sent kit without a record counts as sent once, on Today and on Numbers, and nothing is written',async p=>{
+  await p.until("document.querySelector('li.job[data-job=kit-waiting]')",8000);
+  // 261 records already sent, the record its linked kit marks as sent, and two kits that have no record
+  assert.deepEqual([await count(p,'sent'),await count(p,'saved'),await count(p,'wait'),await count(p,'hold')],[264,0,3,1]);
+  const shown=await ids(p);
+  for(const id of ['saved','kit-waiting','kit-declined'])assert.equal(shown.filter(x=>x===id).length,1,id);
+  for(const id of ['kit-linked','kit-unsent','kit-elsewhere'])assert.ok(!shown.includes(id),id);
+  const cell=(id,c)=>p.eval(`document.querySelector('li.job[data-job=${id}] .${c}').textContent`);
+  assert.deepEqual([await cell('kit-waiting','when'),await cell('kit-waiting','stand'),await cell('kit-declined','stand')],['','Waiting','Closed']);
+  assert.equal(await p.eval("document.querySelectorAll('li.job[data-job^=kit-] .job-move').length"),0);
+  // its day: five records, the linked record and the kit
+  assert.match(await p.eval(`document.querySelector('[data-group="${day(2)}"] .gh .n').textContent`),/^7 sent/);
+  assert.ok((await p.eval("[...document.querySelectorAll('.days button')].map(b=>b.getAttribute('aria-label'))")).some(l=>l.endsWith(': 7 sent')));
+  await p.eval("[...document.querySelectorAll('.toolbar .seg button')].find(b=>b.textContent==='A–Z').click()");
+  await p.until("document.querySelector('[data-group=azK] li.job[data-job=kit-declined]')");
+  await p.eval(`(()=>{const e=document.querySelector('#trk-search');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(e,'kit waiting');e.dispatchEvent(new Event('input',{bubbles:true}));})()`);
+  await p.until("document.querySelectorAll('.application-list li.job').length===1");
+  await p.click('li.job[data-job=kit-waiting] .job-open');await p.until("location.hash==='#apply/waiting'&&document.querySelector('.kit-desk')");
+  // the same month, counted on the numbers page
+  const now=new Date(),inMonth=v=>new Date(v).getFullYear()===now.getFullYear()&&new Date(v).getMonth()===now.getMonth();
+  const expected=[...jobs.filter(j=>j.status!=='interested').map(j=>j.appliedAt),at(2),at(2),at(5)].filter(inMonth).length;
+  await p.eval("location.hash='';[...document.querySelectorAll('a[href]')].find(a=>a.getAttribute('href')==='?tab=insights').click()");
+  await p.until("document.querySelector('.month-figures')");
+  assert.equal(await p.eval("Number(document.querySelector('.month-figures b').textContent)"),expected);
+  assert.match(await p.eval("document.querySelector('#pipe-eq').textContent"),/^264 applications =/);
+  assert.equal(await writes(p),0);
+ },{'data/apply-kits.json':kits,'data/apply-kit-progress.json':progress});
 }finally{await browser.close();}
 console.log(`Today browser: ${passed} passed; ${failed} failed.`);process.exitCode=failed?1:0;
