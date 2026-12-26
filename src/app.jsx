@@ -3195,7 +3195,7 @@ function InsightsTab({ jobs, regionName, onWorking, onAdd, desk }) {
     const last30 = tracked.filter(j=>now-new Date(j.dateAdded).getTime()<30*86400000).length;
     const coMap = {}; tracked.forEach(j=>{if(j.company) coMap[j.company]=(coMap[j.company]||0)+1;});
     const topCos = Object.entries(coMap).sort((a,b)=>b[1]-a[1]).slice(0,5);
-    const upcoming = tracked.filter(j=>j.status==='interested' && (ApplyKits.days(j.applicationDeadline,localISO(new Date())) ?? (new Date(j.applicationDeadline)>new Date() ? 0 : -1)) >= 0)
+    const upcoming = jobs.filter(j=>j.status==='interested' && (ApplyKits.days(j.applicationDeadline,localISO(new Date())) ?? (new Date(j.applicationDeadline)>new Date() ? 0 : -1)) >= 0)
       .sort((a,b)=>new Date(a.applicationDeadline)-new Date(b.applicationDeadline)).slice(0,5);
     return { responseRate, offerRate, last7, last30, topCos, total, applied, upcoming };
   }, [jobs, desk.kits, desk.progress]);

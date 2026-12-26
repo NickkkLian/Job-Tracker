@@ -3,7 +3,7 @@
 <html lang="en" data-suite-scale="fluid">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="script-src 'self' 'sha256-3zLLbLXBlNx34slDVnv9zr94g8i+6uj1q9Pt67qLNQo=' 'sha256-NRpteoAVfVihvCEQ3QMf/H/h7qCficmenJ6kk2FRouA=' 'sha256-1lt1JlYF7m66Y0fdxs4BdOVS4Teb8gt1K9P5wWNJIJc=' 'sha256-y72hjmA/AcMnKagGTURng95BIXHKt3tN7AxmDu+3brs='">
+<meta http-equiv="Content-Security-Policy" content="script-src 'self' 'sha256-3zLLbLXBlNx34slDVnv9zr94g8i+6uj1q9Pt67qLNQo=' 'sha256-NRpteoAVfVihvCEQ3QMf/H/h7qCficmenJ6kk2FRouA=' 'sha256-1lt1JlYF7m66Y0fdxs4BdOVS4Teb8gt1K9P5wWNJIJc=' 'sha256-lglopjYe1uWa362S0aJRpS8iDDjnmFa+zvE7dZtAnDY='">
 <script>/*zoom-unit*/(function(){try{if(!window.matchMedia||!matchMedia("(hover: hover) and (pointer: fine)").matches)return;var r=document.documentElement;function s(){if(outerWidth>0)r.style.setProperty("--win-w",outerWidth+"px")}s();["resize","load","pageshow"].forEach(function(e){addEventListener(e,s)})}catch(e){}})();</script>
 <script src="assets/settings-standard/core.js"></script>
 <script src="assets/settings-standard/save-status.js"></script>
@@ -4648,7 +4648,7 @@ function InsightsTab({ jobs, regionName, onWorking, onAdd, desk }) {
       if (j.company) coMap[j.company] = (coMap[j.company] || 0) + 1;
     });
     const topCos = Object.entries(coMap).sort((a, b) => b[1] - a[1]).slice(0, 5);
-    const upcoming = tracked.filter((j) => j.status === "interested" && (ApplyKits.days(j.applicationDeadline, localISO(/* @__PURE__ */ new Date())) ?? (new Date(j.applicationDeadline) > /* @__PURE__ */ new Date() ? 0 : -1)) >= 0).sort((a, b) => new Date(a.applicationDeadline) - new Date(b.applicationDeadline)).slice(0, 5);
+    const upcoming = jobs.filter((j) => j.status === "interested" && (ApplyKits.days(j.applicationDeadline, localISO(/* @__PURE__ */ new Date())) ?? (new Date(j.applicationDeadline) > /* @__PURE__ */ new Date() ? 0 : -1)) >= 0).sort((a, b) => new Date(a.applicationDeadline) - new Date(b.applicationDeadline)).slice(0, 5);
     return { responseRate, offerRate, last7, last30, topCos, total, applied, upcoming };
   }, [jobs, desk.kits, desk.progress]);
   const c = cecHours(jobs);
