@@ -4,6 +4,8 @@ const bookViews = {};   // scope, sort, search, filters and folds of each region
 const readMap = key => { try { const v = JSON.parse(localStorage.getItem(key) || '{}'); return v && typeof v === 'object' ? v : {}; } catch { return {}; } };
 const writeMap = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)); } catch {} };
 const isPhone = () => matchMedia('(max-width:760px)').matches;
+// a list shows its first rows and ends there; the rest comes on request, so the end of the page is always near
+const FIRST_ROWS = 25, FIRST_IN_TIER = 12, MORE_ROWS = 40, NEW_LIST = ['scope','sort','search','tier','state','teer'];
 const shortDay = value => { const d = Book.dayOf(value); if (!d) return value ? String(value) : ''; const [, m, n] = d.split('-').map(Number); return lang === 'zh' ? `${m}月${n}日` : `${['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][m-1]} ${n}`; };
 const weekdayName = day => { const n = new Date(day + 'T12:00:00Z').getUTCDay(); return lang === 'zh' ? ['周日','周一','周二','周三','周四','周五','周六'][n] : ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'][n]; };
 const countOf = (n, zh, one, many) => T(`${n} ${zh}`, `${n} ${n === 1 ? one : many || one + 's'}`);
@@ -53,9 +55,9 @@ function waitingItems(rows, jobs, region, desk, today) {
 }
 
 function TodayTab({region, jobs, setJobs, desk, onOpen, go, resumeDb, formatting, initialStatus, focusJobId, onFocused, forYou, openSettings}) {
-  const view = bookViews[region] || (bookViews[region] = {scope:'', sort:'day', search:'', tier:'all', state:'', teer:'', open:{}});
+  const view = bookViews[region] || (bookViews[region] = {scope:'', sort:'day', search:'', tier:'all', state:'', teer:'', open:{}, shown:FIRST_ROWS, tierShown:{}});
   const [, redraw] = useState(0);
-  const set = patch => { Object.assign(view, patch); redraw(n => n + 1); };
+  const set = patch => { if (NEW_LIST.some(k => k in patch && patch[k] !== view[k])) Object.assign(view, {shown: FIRST_ROWS, tierShown: {}, jump: '', reveal: ''}); Object.assign(view, patch); redraw(n => n + 1); };
   const [showBatch, setShowBatch] = useState(false), [folds, setFolds] = useState(() => tierFolds(region)), [focusId, setFocusId] = useState(focusJobId || null), [announcement, setAnnouncement] = useState('');
   const [snoozed, setSnoozed] = useState(() => readMap('jobapp:snoozed')), [doneMap, setDone] = useState(() => readMap('jobapp:done-for-you'));
   const [undo, setUndo] = useState(null), [leaving, setLeaving] = useState('');
@@ -205,47 +207,68 @@ function TodayTab({region, jobs, setJobs, desk, onOpen, go, resumeDb, formatting
     </li>;
   };
   const names = list => { const u = [...new Set(list.map(r => r.job.company))]; return u.slice(0, 6).join(', ') + (u.length > 6 ? T(` 等 ${u.length} 家`, ` and ${u.length - 6} more`) : ''); };
-  const section = (key, title, meta, list, open) => <section className="grp" key={key} data-group={key}>
+  const section = (key, title, meta, list, open) => ({key, title, meta, list, open});
+  const drawSection = ({key, title, meta, list, open}, part) => <section className="grp" key={key} data-group={key}>
     <button type="button" className="gh" aria-expanded={open} onClick={() => set({open: {...view.open, [key]: !open}})}><h2>{title}</h2><span className="n">{meta}</span><Icon name={open ? 'down' : 'chevron'} size={14}/></button>
-    {open ? <ul className="rows-list">{list.map(row)}</ul> : <p className="names">{names(list)}</p>}</section>;
+    {open ? <ul className="rows-list">{part.map(row)}</ul> : <p className="names">{names(list)}</p>}</section>;
+  const showMore = (shown, total, more) => {
+    const left = total - shown, step = Math.min(MORE_ROWS, left);
+    const add = (e, n) => { const list = e.currentTarget.closest('.grp, .application-list'), at = list.querySelectorAll('.job-open').length; more(n); requestAnimationFrame(() => list.querySelectorAll('.job-open')[at]?.focus({preventScroll:true})); };
+    return left > 0 && <div className="more-rows" key="more"><button type="button" className="btn" data-more="step" onClick={e => add(e, shown + step)}>{T(`再显示 ${step} 条`, `Show ${step} more`)}</button>{left > step && <button type="button" className="btn" data-more="all" onClick={e => add(e, total)}>{T(`全部 ${total} 条`, `Show all ${total}`)}</button>}</div>;
+  };
+  const drawList = sections => {
+    const open = sections.filter(Boolean), total = open.reduce((n, g) => n + (g.open ? g.list.length : 0), 0);
+    let at = 0;
+    for (const g of open) {   // a day picked in the strip, or a record opened from elsewhere, is always among the rows shown
+      if (g.key === view.jump) view.shown = Math.max(view.shown, at + FIRST_ROWS);
+      const i = g.open ? g.list.findIndex(r => r.job.id === view.reveal) : -1;
+      if (i >= 0) view.shown = Math.max(view.shown, at + i + 6);
+      at += g.open ? g.list.length : 0;
+    }
+    let room = view.shown;
+    const drawn = [];
+    for (const g of open) { if (room <= 0) break; const part = g.open ? g.list.slice(0, room) : []; room -= part.length; drawn.push(drawSection(g, part)); }
+    const left = open.slice(drawn.length).filter(g => !g.open).map(g => drawSection(g, []));
+    return [...drawn, ...(total > view.shown ? [] : left), showMore(Math.min(view.shown, total), total, n => set({shown: n}))];
+  };
   const group = (map, key, r) => { if (!map.has(key)) map.set(key, []); map.get(key).push(r); };
   const jobsCount = list => countOf(list.length, '个职位', 'job');
 
   const body = () => {
     if (!hits.length) return <div className="empty"><h2>{!rows.length ? T(`${rName(REGION_BY[region])}还没有申请`, `No applications in ${rName(REGION_BY[region])} yet`) : filtered ? T('没有符合这些筛选条件的申请','No applications match these filters') : T('这一组还是空的','Nothing in this group')}</h2>{filtered ? <button type="button" className="btn" onClick={clear}>{T('清除筛选','Clear filters')}</button> : !jobs.length && <button type="button" className="btn" onClick={() => go('addjob')}>{T('添加职位','Add job')}</button>}</div>;
-    if (query) return scopes.map(([k, label]) => { const list = hits.filter(r => r.group === k).sort(byName); return list.length ? section('q' + k, label, String(list.length), list, view.open['q' + k] ?? true) : null; });
+    if (query) return drawList(scopes.map(([k, label]) => { const list = hits.filter(r => r.group === k).sort(byName); return list.length ? section('q' + k, label, String(list.length), list, view.open['q' + k] ?? true) : null; }));
     const map = new Map();
     if (view.sort === 'az') {
       [...hits].sort(byName).forEach(r => { const c = name(r)[0] || '#'; group(map, /[a-z]/i.test(c) ? c.toUpperCase() : '#', r); });
-      return [...map].map(([k, list]) => section('az' + k, k, jobsCount(list), list, view.open['az' + k] ?? true));
+      return drawList([...map].map(([k, list]) => section('az' + k, k, jobsCount(list), list, view.open['az' + k] ?? true)));
     }
     if (scope === 'sent') {
       [...hits].sort((a, b) => String(b.stamp).localeCompare(String(a.stamp))).forEach(r => group(map, !r.day ? 'none' : Book.daysBetween(r.day, today) < 14 ? r.day : 'w' + Book.weekOf(r.day), r));
       const up = r => ['talking','offer','working'].includes(r.where) ? 0 : 1;
-      let seen = 0;
-      return [...map].map(([k, list]) => {
+      return drawList([...map].map(([k, list]) => {
         list.sort((a, b) => up(a) - up(b));
-        const open = view.open[k] ?? (filtered || list.some(r => r.job.id === view.reveal) || seen < (isPhone() ? 80 : 200)); seen += list.length;
+        const open = view.open[k] ?? true;
         const waiting = list.filter(r => r.where === 'sent').length;
         const facts = ['talking','offer','working','quiet','closed','withdrawn'].map(w => { const n = list.filter(r => r.where === w).length; return n ? T(`${n} ${whereName(w)}`, `${n} ${whereName(w).toLowerCase()}`) : ''; }).filter(Boolean);
         const meta = waiting === list.length ? T(`投了 ${list.length} 份，都在等回复`, `${list.length} sent, all waiting`) : [T(`投了 ${list.length} 份`, `${list.length} sent`), waiting ? T(`${waiting} 份等回复`, `${waiting} waiting`) : '', ...facts].filter(Boolean).join(T('，', ', '));
         const day = k[0] === 'w' ? k.slice(1) : k, ago = k === 'none' ? null : Book.daysBetween(day, today);
         const title = k === 'none' ? T('没有记录日期','No date recorded') : k[0] === 'w' ? T(`${shortDay(day)}那一周`, `Week of ${shortDay(day)}`) : ago === 0 ? T(`今天，${shortDay(day)}`, `Today, ${shortDay(day)}`) : ago === 1 ? T(`昨天，${shortDay(day)}`, `Yesterday, ${shortDay(day)}`) : T(`${weekdayName(day)}，${shortDay(day)}`, `${weekdayName(day)}, ${shortDay(day)}`);
         return section(k, title, meta, list, open);
-      });
+      }));
     }
     if (scope === 'wait') {
       const dated = hits.filter(r => r.job.applicationDeadline).sort((a, b) => String(a.job.applicationDeadline).localeCompare(String(b.job.applicationDeadline)));
       const open = hits.filter(r => !r.job.applicationDeadline).sort(byName);
-      return [dated.length ? section('dated', T('有截止日','With a closing date'), jobsCount(dated), dated, view.open.dated ?? true) : null, open.length ? section('undated', T('没有截止日','No closing date'), jobsCount(open), open, view.open.undated ?? true) : null];
+      return drawList([dated.length ? section('dated', T('有截止日','With a closing date'), jobsCount(dated), dated, view.open.dated ?? true) : null, open.length ? section('undated', T('没有截止日','No closing date'), jobsCount(open), open, view.open.undated ?? true) : null]);
     }
-    if (scope === 'hold') { const list = [...hits].sort(byName); return section('held', T('暂缓','Held back'), jobsCount(list), list, view.open.held ?? true); }
+    if (scope === 'hold') { const list = [...hits].sort(byName); return drawList([section('held', T('暂缓','Held back'), jobsCount(list), list, view.open.held ?? true)]); }
     return [...TIERS.map(t => t.id), ''].map(id => {
       const list = hits.filter(r => tierKey(r.job) === id).sort(byName); if (!list.length) return null;
       const open = filtered || (folds[id] ?? (id === 'T1' || id === ''));
+      const shown = Math.max(view.tierShown[id] || FIRST_IN_TIER, list.findIndex(r => r.job.id === view.reveal) + 1);
       return <details className="pipeline-tier grp" key={id} data-tier={id || 'none'} open={open}>
         <summary className="gh" onClick={e => { e.preventDefault(); foldTier(id, !open); }}><h2>{plainTier(id)}</h2><span className="n">{jobsCount(list)}</span><Icon name={open ? 'down' : 'chevron'} size={14}/>{!open && <span className="names">{names(list)}</span>}</summary>
-        <ul className="rows-list">{list.map(row)}</ul></details>;
+        <ul className="rows-list">{list.slice(0, shown).map(row)}</ul>{showMore(Math.min(shown, list.length), list.length, n => set({tierShown: {...view.tierShown, [id]: n}}))}</details>;
     });
   };
 
@@ -255,7 +278,7 @@ function TodayTab({region, jobs, setJobs, desk, onOpen, go, resumeDb, formatting
   const days = Object.keys(perDay).sort().slice(-24), most = Math.max(1, ...days.map(d => perDay[d]));
   const jump = day => {
     const key = Book.daysBetween(day, today) < 14 ? day : 'w' + Book.weekOf(day);
-    set({open: {...view.open, [key]: true}, state:'', sort:'day', search:''});
+    set({open: {...view.open, [key]: true}, state:'', sort:'day', search:''}); view.jump = key;   // after set, which starts a changed list at its first rows
     requestAnimationFrame(() => document.querySelector(`[data-group="${key}"]`)?.scrollIntoView({block:'start', behavior:'smooth'}));
   };
   const counts = {}; byGroup.sent.forEach(r => { counts[r.where] = (counts[r.where] || 0) + 1; });

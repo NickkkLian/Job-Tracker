@@ -3,7 +3,7 @@
 <html lang="en" data-suite-scale="fluid">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="script-src 'self' 'sha256-3zLLbLXBlNx34slDVnv9zr94g8i+6uj1q9Pt67qLNQo=' 'sha256-NRpteoAVfVihvCEQ3QMf/H/h7qCficmenJ6kk2FRouA=' 'sha256-1lt1JlYF7m66Y0fdxs4BdOVS4Teb8gt1K9P5wWNJIJc=' 'sha256-e8DZ++ZGzjWd9ThLmBMcG0VabDtPebOWjD8RZJvJdv4='">
+<meta http-equiv="Content-Security-Policy" content="script-src 'self' 'sha256-3zLLbLXBlNx34slDVnv9zr94g8i+6uj1q9Pt67qLNQo=' 'sha256-NRpteoAVfVihvCEQ3QMf/H/h7qCficmenJ6kk2FRouA=' 'sha256-1lt1JlYF7m66Y0fdxs4BdOVS4Teb8gt1K9P5wWNJIJc=' 'sha256-bqCchC5Pa6X7H/Kkn4kAcWXbEiHQxAPdLC9yzroZuyk='">
 <script>/*zoom-unit*/(function(){try{if(!window.matchMedia||!matchMedia("(hover: hover) and (pointer: fine)").matches)return;var r=document.documentElement;function s(){if(outerWidth>0)r.style.setProperty("--win-w",outerWidth+"px")}s();["resize","load","pageshow"].forEach(function(e){addEventListener(e,s)})}catch(e){}})();</script>
 <script src="assets/settings-standard/core.js"></script>
 <script src="assets/settings-standard/save-status.js"></script>
@@ -1115,6 +1115,7 @@ const writeMap = (key, value) => {
   }
 };
 const isPhone = () => matchMedia("(max-width:760px)").matches;
+const FIRST_ROWS = 25, FIRST_IN_TIER = 12, MORE_ROWS = 40, NEW_LIST = ["scope", "sort", "search", "tier", "state", "teer"];
 const shortDay = (value) => {
   const d = Book.dayOf(value);
   if (!d) return value ? String(value) : "";
@@ -1173,9 +1174,10 @@ function waitingItems(rows, jobs, region, desk, today) {
   return { entries, answers, yours, asks, soon, later, left };
 }
 function TodayTab({ region, jobs, setJobs, desk, onOpen, go, resumeDb, formatting, initialStatus, focusJobId, onFocused, forYou, openSettings }) {
-  const view = bookViews[region] || (bookViews[region] = { scope: "", sort: "day", search: "", tier: "all", state: "", teer: "", open: {} });
+  const view = bookViews[region] || (bookViews[region] = { scope: "", sort: "day", search: "", tier: "all", state: "", teer: "", open: {}, shown: FIRST_ROWS, tierShown: {} });
   const [, redraw] = useState(0);
   const set = (patch) => {
+    if (NEW_LIST.some((k) => k in patch && patch[k] !== view[k])) Object.assign(view, { shown: FIRST_ROWS, tierShown: {}, jump: "", reveal: "" });
     Object.assign(view, patch);
     redraw((n) => n + 1);
   };
@@ -1402,7 +1404,37 @@ function TodayTab({ region, jobs, setJobs, desk, onOpen, go, resumeDb, formattin
     const u = [...new Set(list.map((r) => r.job.company))];
     return u.slice(0, 6).join(", ") + (u.length > 6 ? T(` 等 ${u.length} 家`, ` and ${u.length - 6} more`) : "");
   };
-  const section = (key, title, meta, list, open) => /* @__PURE__ */ React.createElement("section", { className: "grp", key, "data-group": key }, /* @__PURE__ */ React.createElement("button", { type: "button", className: "gh", "aria-expanded": open, onClick: () => set({ open: { ...view.open, [key]: !open } }) }, /* @__PURE__ */ React.createElement("h2", null, title), /* @__PURE__ */ React.createElement("span", { className: "n" }, meta), /* @__PURE__ */ React.createElement(Icon, { name: open ? "down" : "chevron", size: 14 })), open ? /* @__PURE__ */ React.createElement("ul", { className: "rows-list" }, list.map(row)) : /* @__PURE__ */ React.createElement("p", { className: "names" }, names(list)));
+  const section = (key, title, meta, list, open) => ({ key, title, meta, list, open });
+  const drawSection = ({ key, title, meta, list, open }, part) => /* @__PURE__ */ React.createElement("section", { className: "grp", key, "data-group": key }, /* @__PURE__ */ React.createElement("button", { type: "button", className: "gh", "aria-expanded": open, onClick: () => set({ open: { ...view.open, [key]: !open } }) }, /* @__PURE__ */ React.createElement("h2", null, title), /* @__PURE__ */ React.createElement("span", { className: "n" }, meta), /* @__PURE__ */ React.createElement(Icon, { name: open ? "down" : "chevron", size: 14 })), open ? /* @__PURE__ */ React.createElement("ul", { className: "rows-list" }, part.map(row)) : /* @__PURE__ */ React.createElement("p", { className: "names" }, names(list)));
+  const showMore = (shown, total2, more) => {
+    const left = total2 - shown, step = Math.min(MORE_ROWS, left);
+    const add = (e, n) => {
+      const list = e.currentTarget.closest(".grp, .application-list"), at = list.querySelectorAll(".job-open").length;
+      more(n);
+      requestAnimationFrame(() => list.querySelectorAll(".job-open")[at]?.focus({ preventScroll: true }));
+    };
+    return left > 0 && /* @__PURE__ */ React.createElement("div", { className: "more-rows", key: "more" }, /* @__PURE__ */ React.createElement("button", { type: "button", className: "btn", "data-more": "step", onClick: (e) => add(e, shown + step) }, T(`再显示 ${step} 条`, `Show ${step} more`)), left > step && /* @__PURE__ */ React.createElement("button", { type: "button", className: "btn", "data-more": "all", onClick: (e) => add(e, total2) }, T(`全部 ${total2} 条`, `Show all ${total2}`)));
+  };
+  const drawList = (sections) => {
+    const open = sections.filter(Boolean), total2 = open.reduce((n, g) => n + (g.open ? g.list.length : 0), 0);
+    let at = 0;
+    for (const g of open) {
+      if (g.key === view.jump) view.shown = Math.max(view.shown, at + FIRST_ROWS);
+      const i = g.open ? g.list.findIndex((r) => r.job.id === view.reveal) : -1;
+      if (i >= 0) view.shown = Math.max(view.shown, at + i + 6);
+      at += g.open ? g.list.length : 0;
+    }
+    let room = view.shown;
+    const drawn = [];
+    for (const g of open) {
+      if (room <= 0) break;
+      const part = g.open ? g.list.slice(0, room) : [];
+      room -= part.length;
+      drawn.push(drawSection(g, part));
+    }
+    const left = open.slice(drawn.length).filter((g) => !g.open).map((g) => drawSection(g, []));
+    return [...drawn, ...total2 > view.shown ? [] : left, showMore(Math.min(view.shown, total2), total2, (n) => set({ shown: n }))];
+  };
   const group = (map, key, r) => {
     if (!map.has(key)) map.set(key, []);
     map.get(key).push(r);
@@ -1410,26 +1442,24 @@ function TodayTab({ region, jobs, setJobs, desk, onOpen, go, resumeDb, formattin
   const jobsCount = (list) => countOf(list.length, "个职位", "job");
   const body = () => {
     if (!hits.length) return /* @__PURE__ */ React.createElement("div", { className: "empty" }, /* @__PURE__ */ React.createElement("h2", null, !rows.length ? T(`${rName(REGION_BY[region])}还没有申请`, `No applications in ${rName(REGION_BY[region])} yet`) : filtered ? T("没有符合这些筛选条件的申请", "No applications match these filters") : T("这一组还是空的", "Nothing in this group")), filtered ? /* @__PURE__ */ React.createElement("button", { type: "button", className: "btn", onClick: clear }, T("清除筛选", "Clear filters")) : !jobs.length && /* @__PURE__ */ React.createElement("button", { type: "button", className: "btn", onClick: () => go("addjob") }, T("添加职位", "Add job")));
-    if (query) return scopes.map(([k, label]) => {
+    if (query) return drawList(scopes.map(([k, label]) => {
       const list = hits.filter((r) => r.group === k).sort(byName);
       return list.length ? section("q" + k, label, String(list.length), list, view.open["q" + k] ?? true) : null;
-    });
+    }));
     const map = /* @__PURE__ */ new Map();
     if (view.sort === "az") {
       [...hits].sort(byName).forEach((r) => {
         const c = name(r)[0] || "#";
         group(map, /[a-z]/i.test(c) ? c.toUpperCase() : "#", r);
       });
-      return [...map].map(([k, list]) => section("az" + k, k, jobsCount(list), list, view.open["az" + k] ?? true));
+      return drawList([...map].map(([k, list]) => section("az" + k, k, jobsCount(list), list, view.open["az" + k] ?? true)));
     }
     if (scope === "sent") {
       [...hits].sort((a, b) => String(b.stamp).localeCompare(String(a.stamp))).forEach((r) => group(map, !r.day ? "none" : Book.daysBetween(r.day, today) < 14 ? r.day : "w" + Book.weekOf(r.day), r));
       const up = (r) => ["talking", "offer", "working"].includes(r.where) ? 0 : 1;
-      let seen = 0;
-      return [...map].map(([k, list]) => {
+      return drawList([...map].map(([k, list]) => {
         list.sort((a, b) => up(a) - up(b));
-        const open = view.open[k] ?? (filtered || list.some((r) => r.job.id === view.reveal) || seen < (isPhone() ? 80 : 200));
-        seen += list.length;
+        const open = view.open[k] ?? true;
         const waiting = list.filter((r) => r.where === "sent").length;
         const facts = ["talking", "offer", "working", "quiet", "closed", "withdrawn"].map((w) => {
           const n = list.filter((r) => r.where === w).length;
@@ -1439,25 +1469,26 @@ function TodayTab({ region, jobs, setJobs, desk, onOpen, go, resumeDb, formattin
         const day = k[0] === "w" ? k.slice(1) : k, ago = k === "none" ? null : Book.daysBetween(day, today);
         const title = k === "none" ? T("没有记录日期", "No date recorded") : k[0] === "w" ? T(`${shortDay(day)}那一周`, `Week of ${shortDay(day)}`) : ago === 0 ? T(`今天，${shortDay(day)}`, `Today, ${shortDay(day)}`) : ago === 1 ? T(`昨天，${shortDay(day)}`, `Yesterday, ${shortDay(day)}`) : T(`${weekdayName(day)}，${shortDay(day)}`, `${weekdayName(day)}, ${shortDay(day)}`);
         return section(k, title, meta, list, open);
-      });
+      }));
     }
     if (scope === "wait") {
       const dated = hits.filter((r) => r.job.applicationDeadline).sort((a, b) => String(a.job.applicationDeadline).localeCompare(String(b.job.applicationDeadline)));
       const open = hits.filter((r) => !r.job.applicationDeadline).sort(byName);
-      return [dated.length ? section("dated", T("有截止日", "With a closing date"), jobsCount(dated), dated, view.open.dated ?? true) : null, open.length ? section("undated", T("没有截止日", "No closing date"), jobsCount(open), open, view.open.undated ?? true) : null];
+      return drawList([dated.length ? section("dated", T("有截止日", "With a closing date"), jobsCount(dated), dated, view.open.dated ?? true) : null, open.length ? section("undated", T("没有截止日", "No closing date"), jobsCount(open), open, view.open.undated ?? true) : null]);
     }
     if (scope === "hold") {
       const list = [...hits].sort(byName);
-      return section("held", T("暂缓", "Held back"), jobsCount(list), list, view.open.held ?? true);
+      return drawList([section("held", T("暂缓", "Held back"), jobsCount(list), list, view.open.held ?? true)]);
     }
     return [...TIERS.map((t) => t.id), ""].map((id) => {
       const list = hits.filter((r) => tierKey(r.job) === id).sort(byName);
       if (!list.length) return null;
       const open = filtered || (folds[id] ?? (id === "T1" || id === ""));
+      const shown = Math.max(view.tierShown[id] || FIRST_IN_TIER, list.findIndex((r) => r.job.id === view.reveal) + 1);
       return /* @__PURE__ */ React.createElement("details", { className: "pipeline-tier grp", key: id, "data-tier": id || "none", open }, /* @__PURE__ */ React.createElement("summary", { className: "gh", onClick: (e) => {
         e.preventDefault();
         foldTier(id, !open);
-      } }, /* @__PURE__ */ React.createElement("h2", null, plainTier(id)), /* @__PURE__ */ React.createElement("span", { className: "n" }, jobsCount(list)), /* @__PURE__ */ React.createElement(Icon, { name: open ? "down" : "chevron", size: 14 }), !open && /* @__PURE__ */ React.createElement("span", { className: "names" }, names(list))), /* @__PURE__ */ React.createElement("ul", { className: "rows-list" }, list.map(row)));
+      } }, /* @__PURE__ */ React.createElement("h2", null, plainTier(id)), /* @__PURE__ */ React.createElement("span", { className: "n" }, jobsCount(list)), /* @__PURE__ */ React.createElement(Icon, { name: open ? "down" : "chevron", size: 14 }), !open && /* @__PURE__ */ React.createElement("span", { className: "names" }, names(list))), /* @__PURE__ */ React.createElement("ul", { className: "rows-list" }, list.slice(0, shown).map(row)), showMore(Math.min(shown, list.length), list.length, (n) => set({ tierShown: { ...view.tierShown, [id]: n } })));
     });
   };
   const clear = () => set({ search: "", tier: "all", state: "", teer: "" });
@@ -1470,6 +1501,7 @@ function TodayTab({ region, jobs, setJobs, desk, onOpen, go, resumeDb, formattin
   const jump = (day) => {
     const key = Book.daysBetween(day, today) < 14 ? day : "w" + Book.weekOf(day);
     set({ open: { ...view.open, [key]: true }, state: "", sort: "day", search: "" });
+    view.jump = key;
     requestAnimationFrame(() => document.querySelector(`[data-group="${key}"]`)?.scrollIntoView({ block: "start", behavior: "smooth" }));
   };
   const counts = {};

@@ -48,13 +48,26 @@ try{
   assert.match(sheet,/Example account/);assert.doesNotMatch(sheet,/Example (held|was-ready|ready)\b/);
   assert.equal(await writes(p),0);
  });
- await scenario('a long history folds its older weeks and a fold opens on request',async p=>{
-  const folded=await p.eval("[...document.querySelectorAll('.application-list .gh[aria-expanded=false]')].length");
-  assert.ok(folded>0,'older weeks start folded');
-  const before=await p.eval("document.querySelectorAll('.application-list li.job').length");
-  assert.ok(before<261);
-  await p.eval("document.querySelector('.application-list .gh[aria-expanded=false]').click()");
-  await p.until(`document.querySelectorAll('.application-list li.job').length>${before}`);
+ await scenario('a long history shows its first rows, so the end of the page is near; the rest opens on request',async p=>{
+  const rows=()=>p.eval("document.querySelectorAll('.application-list li.job').length"),screens=()=>p.eval('document.scrollingElement.scrollHeight/innerHeight');
+  assert.equal(await rows(),25);assert.ok(await screens()<3,`the page is ${await screens()} screens long`);
+  assert.equal(await count(p,'sent'),261,'the count stays the count of all');
+  await p.click('[data-more=step]');await p.until("document.querySelectorAll('.application-list li.job').length===65");
+  await p.until("[...document.querySelectorAll('.application-list .job-open')].indexOf(document.activeElement)===25");   // the focus is on the first new row
+  await p.click('[data-more=all]');await p.until("document.querySelectorAll('.application-list li.job').length===261");
+  assert.equal(await p.eval("!!document.querySelector('.more-rows')"),false,'nothing is left to show');
+  await p.click('.toolbar .seg button:last-child');await p.until("document.querySelectorAll('.application-list li.job').length===25");   // another order starts at its first rows
+ });
+ await scenario('a picked day, a search and a folded day reach records that are not shown yet',async p=>{
+  const last=await p.eval("document.querySelector('.days button').getAttribute('aria-label')");
+  await p.click('.days button');await p.until("document.querySelectorAll('.application-list li.job').length>25");
+  const group=await p.eval("[...document.querySelectorAll('.application-list .grp')].at(-1).querySelectorAll('li.job').length");assert.ok(group>0,last);
+  await p.eval("(()=>{const i=document.querySelector('#trk-search');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(i,'sent259');i.dispatchEvent(new Event('input',{bubbles:true}));})()");
+  await p.until("document.querySelectorAll('.application-list li.job').length===1");assert.deepEqual(await ids(p),['sent259']);
+  await p.eval("(()=>{const i=document.querySelector('#trk-search');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(i,'');i.dispatchEvent(new Event('input',{bubbles:true}));})()");
+  await p.until("document.querySelectorAll('.application-list li.job').length===25");
+  await p.click('.application-list .gh');await p.until("document.querySelector('.application-list .gh').getAttribute('aria-expanded')==='false'");
+  assert.equal(await p.eval("document.querySelectorAll('.application-list li.job').length"),25,'a folded day makes room for the next one');
  });
  await scenario('marking sent keeps every field, and the record then counts as sent',async p=>{
   await open(p,'wait');await p.click('li.job[data-job=ready] .job-open');await p.until("document.querySelector('.job-detail-sheet')");
@@ -101,7 +114,7 @@ try{
   assert.match(await p.eval(`document.querySelector('[data-group="${day(2)}"] .gh .n').textContent`),/^7 sent/);
   assert.ok((await p.eval("[...document.querySelectorAll('.days button')].map(b=>b.getAttribute('aria-label'))")).some(l=>l.endsWith(': 7 sent')));
   await p.eval("[...document.querySelectorAll('.toolbar .seg button')].find(b=>b.textContent==='A–Z').click()");
-  await p.until("document.querySelector('[data-group=azK] li.job[data-job=kit-declined]')");
+  await p.click('[data-more=all]');await p.until("document.querySelector('[data-group=azK] li.job[data-job=kit-declined]')");
   await p.eval(`(()=>{const e=document.querySelector('#trk-search');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(e,'kit waiting');e.dispatchEvent(new Event('input',{bubbles:true}));})()`);
   await p.until("document.querySelectorAll('.application-list li.job').length===1");
   await p.click('li.job[data-job=kit-waiting] .job-open');await p.until("location.hash==='#apply/waiting'&&document.querySelector('.kit-desk')");

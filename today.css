@@ -37,7 +37,7 @@
 
 /* ───── Today ───── */
 .today{display:grid;grid-template-columns:25rem minmax(0,1fr);gap:3.5rem;align-items:start;padding:0 0 4rem}
-.sheet{background:var(--desk);color:var(--on-desk);border-radius:1rem;padding:1.75rem 1.75rem 1rem;position:sticky;top:calc(var(--header-height,4.5rem) + .5rem);max-height:calc(100vh - var(--header-height,4.5rem) - 1rem);overflow:auto;scrollbar-width:none}
+.sheet{background:var(--desk);color:var(--on-desk);border-radius:1rem;padding:1.75rem 1.75rem 1rem;}
 .sheet :focus-visible{outline-color:var(--on-desk)}
 .sheet h1{font-size:2rem;line-height:1.15;letter-spacing:-.02em;color:var(--on-desk);margin:0 0 1.25rem}
 .sheet h1:focus{outline:0}
@@ -106,6 +106,7 @@ kbd{font-size:.8125rem}
 .application-list .gh .n{color:var(--text-2);font-size:.875rem}
 .application-list .gh svg{margin-left:auto;align-self:center;color:var(--text-2)}
 .application-list .gh:hover h2{color:var(--accent)}
+.more-rows{display:flex;flex-wrap:wrap;gap:.75rem;margin:1rem 0 0}
 .application-list .names{display:block;width:100%;color:var(--text-2);font-size:.875rem;margin:0;padding:.625rem 0;font-weight:400;overflow-wrap:anywhere}
 .rows-list,.fy-group ul,.log{list-style:none;margin:0;padding:0}
 .application-list li.job.application-row{display:block;position:relative;border:0;border-bottom:1px solid var(--border);border-radius:0;background:none;box-shadow:none;padding:0;margin:0;min-height:0}
@@ -204,7 +205,7 @@ kbd{font-size:.8125rem}
 }
 @media(max-width:1000px){
   .today,.jobpage{grid-template-columns:minmax(0,1fr);gap:2rem}
-  .sheet,.job-side{position:static;max-height:none}
+  .job-side{position:static;max-height:none}
 }
 /* the save state keeps 6px from its neighbours at every width, also when the fluid scale grows the type */
 @media(min-width:900px){
