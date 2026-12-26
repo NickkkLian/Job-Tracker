@@ -20,10 +20,12 @@ const jobs=[
  job('saved',{}),
  job('was-ready',{status:'applied',appliedAt:at(1),prepared:day(2),need:'account',hold:'old reason'}),
  ...Array.from({length:260},(_,i)=>job(`sent${i}`,{status:'applied',appliedAt:at(2+Math.floor(i/5))}))];
-const settings={'pha-config':{owner:'o',repo:'fixture',token:'fictional-only'},'jobapp:connection':{owner:'o',repo:'fixture',token:'fictional-only'},'pha-lang':'en'};
+// Each scenario has its own made-up repository: the copies share one origin, and the app keeps a copy of an edit that
+// GitHub had not acknowledged when a page closed (assets/unsaved-copy.js), which would otherwise reach the next one.
+let made=0;const settings=()=>{const c={owner:'o',repo:`fixture-${process.pid}-${++made}`,token:'fictional-only'};return {'pha-config':c,'jobapp:connection':c,'pha-lang':'en'};};
 const browser=await launch();let passed=0,failed=0;
 async function scenario(name,fn){let p;try{
- const f=testPage(root,{seed:{[FILE]:jobs,'data/resumeSections.json':[],'data/library.json':[]},storage:settings});
+ const f=testPage(root,{seed:{[FILE]:jobs,'data/resumeSections.json':[],'data/library.json':[]},storage:settings()});
  const html=path.join(f.dir,'index.html');fs.writeFileSync(html,fs.readFileSync(html,'utf8').replace('<head>','<head><meta name="settings-host" content="same-origin-v1"><meta name="settings-manager" content="/?app=Job-Tracker#keys-and-connections"><script>localStorage.clear()</script>'));
  p=await browser.open(f.url+'?tab=tracker',{width:1440,height:900});await p.until("document.querySelectorAll('.job-open').length>0",15000);
  await fn(p);assert.deepEqual(p.errors,[]);console.log('PASS '+name);passed++;
