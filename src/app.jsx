@@ -86,6 +86,9 @@ function sampleJobs(region = 'canada') {
   const saved=Array.from({length:38},(_,i)=>({id:`demo-saved-${i}`,company:i===0?'Kittiwake Freight':savedCompanies[(i*5)%13],role:savedRoles[(i*3)%11],status:'interested',priority:`T${i%4+1}`,dateAdded:ago(i<8?35+i*4:2+i%25),location:savedPlaces[(i*2)%7],salaryRange:'$65k – $80k',applicationDeadline:i===0?day(9):'',postingUrl:i<3?`https://www.linkedin.com/jobs/view/900000000${i}`:`https://example.com/jobs/saved-${i}`,jdText:'SQL reporting and clear operational analysis.'}));
   const sentRoles=['Data Analyst','Product Analyst','Reporting Analyst','Business Analyst','Analytics Engineer','Operations Analyst','Junior Data Scientist'];
   const sent=Array.from({length:11},(_,i)=>({id:`demo-waiting-${i}`,company:['Maple Coast Bank','Clearwater Supply','Westport Research','Bayside Housing','Harrow & Vale'][i%5],role:sentRoles[(i*3)%7],status:'applied',priority:'T2',dateAdded:ago(3+i*3),appliedAt:ago(2+i*3+(i===10?8:0)),location:savedPlaces[(i*3+1)%7],salaryRange:'$70k – $85k',applicationDeadline:''}));
+  // a few saved rows carry the optional fields a preparation tool writes: ready to send, waiting for the person, held back
+  const prepared={2:{prepared:day(-1),need:'account',company:'Seabrook Housing',applicationDeadline:day(5),postingUrl:'https://example.com/careers'},3:{prepared:day(-1),need:'ready'},5:{prepared:day(-2),need:'consent',applicationDeadline:day(13)},6:{prepared:day(-2),hold:'Pays under the floor set for this search'},7:{prepared:day(-2),hold:'The posting looks expired'}};
+  saved.forEach((j,i)=>Object.assign(j,prepared[i]));
   return [...core.map(j=>j.id==='demo7'?{...j,status:'rejected'}:j),...saved,...sent,{id:'demo-talking',company:'Pine Bay Transit',role:'Operations Analyst',status:'interviewing',priority:'T1',dateAdded:ago(12),location:'Vancouver, BC',notes:'First call on Friday'}];
 
 }
@@ -1062,6 +1065,8 @@ function parseJdFields(text) {
 
 // Line icons: 24-unit box, 2px round strokes in currentColor (drawn like the family's gear)
 const ICON_PATHS = {
+  filter:<path d="M4 7h16M7 12h10M10 17h4"/>,
+  search:<><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></>,
   dots:    <path d="M5 12h.01M12 12h.01M19 12h.01"/>,
   info:    <><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7h.01"/></>,
   check:   <path d="m5 12 4 4L19 6"/>,
@@ -1105,37 +1110,6 @@ function Btn({ children, onClick, variant='secondary', disabled=false, className
 // Status colours: interested is a draft (dashed, not sent yet), applied waits (info), interviewing needs attention
 // (warning), offered and working went well (success), the two rejections are over (neutral: a rejection is the most
 // common outcome of a job search, not an error, and red is kept for errors and destructive actions)
-const STATUS_TAG = { interested:'tag-draft', applied:'tag-neutral', interviewing:'tag-info', offered:'tag-success', working:'tag-success', rejected:'tag-neutral', interview_rejected:'tag-neutral' };
-function StatusPill({ status }) {
-  const s = STATUSES.find(x => x.id === status);
-  return <span className={`tag ${STATUS_TAG[status] || 'tag-neutral'}`}>{s ? stName(s) : String(status || '')}</span>;
-}
-
-function TierPill({ tier }) {
-  const t = tierMeta(tier);
-  if (!t) return null;
-  return <span className="chip">{T(t.zh, t.en)}</span>;
-}
-
-// A status label that is also the control that changes it. A stored value this version does not know keeps an option
-// of its own, shown as it is, so opening the row never rewrites it.
-function StatusField({ value, onChange, name }) {
-  const known = STATUSES.some(s => s.id === value);
-  return (
-    <label className="status-field" data-status={known ? value : 'unknown'}>
-      {name && <span className="sr-only">{name}</span>}
-      <select value={value || ''} onChange={e => onChange(e.target.value)}>
-        {!known && <option value={value || ''}>{String(value || '—')}</option>}
-        {STATUSES.map(s => <option key={s.id} value={s.id}>{stName(s)}</option>)}
-      </select>
-      <Icon name="down" size={12} className="chev" />
-    </label>
-  );
-}
-function StatusSelect({ value, onChange }) {
-  return <StatusField value={value} onChange={onChange} name={T('状态','Status')} />;
-}
-
 function SectionHdr({ title, action }) {
   return <div className="card-head"><h2>{title}</h2>{action}</div>;
 }
@@ -2406,19 +2380,7 @@ function BatchTailorModal({ region, jobs, setJobs, resumeDb, formatting, onClose
 
 
 
-// Stages are a view of the existing status values, never a new stored field.
-const PIPELINE_STAGES = [
-  {id:'want',statuses:['interested'],en:'To apply',zh:'待投递',glyph:<path d="M10 7.5h8v13l-4-3-4 3z"/>},
-  {id:'sent',statuses:['applied'],en:'Applied',zh:'已投递',glyph:<><path d="M7 10h14v9H7z"/><path d="m7 10.5 7 5 7-5"/></>},
-  {id:'talk',statuses:['interviewing'],en:'Interviewing',zh:'面试中',glyph:<><path d="M7.5 9.5h9v6h-5l-3 2.5v-2.5h-1z"/><path d="M18.5 12.5h2v5.5h-1v2l-2.5-2h-4"/></>},
-  {id:'won',statuses:['offered','working'],en:'Offer · Working',zh:'Offer · 在职',glyph:<path d="m9 14.5 3.3 3.3L19 11"/>},
-  {id:'shut',statuses:['rejected','interview_rejected'],en:'Closed',zh:'已结束',glyph:<path d="m10 10 8 8M18 10l-8 8"/>},
-];
-const pipelineStage = status => PIPELINE_STAGES.find(s=>s.statuses.includes(status)) || PIPELINE_STAGES[4];
 const ledgerDate = value => {const d=new Date(value);return !value?'':isNaN(d)?String(value):d.toLocaleDateString(lang==='zh'?'zh-CN':'en-GB',{month:'short',day:'numeric',timeZone:'UTC'});};
-function StageStamp({stage,size=28}) {
-  return <svg className="stage-stamp" width={size} height={size} style={{width:`calc(${size} * var(--suite-px, 1px))`,height:`calc(${size} * var(--suite-px, 1px))`}} viewBox="0 0 28 28" aria-hidden="true"><circle className="ring" cx="14" cy="14" r="12.2"/><circle className="ring2" cx="14" cy="14" r="10"/><g className="glyph">{stage.glyph}</g></svg>;
-}
 const GROUP_GLYPHS = {
   talk:<><path d="M7.500 9.500h9v6h-5l-3 2.500v-2.500h-1z"/><path d="M18.500 12.500h2v5.500h-1v2l-2.500-2h-4"/></>,
   yours:<path d="M10 20.500v-13M10 8h8.500l-2.600 3.250 2.600 3.250H10"/>,
@@ -2437,73 +2399,7 @@ function GroupStamp({group,size=28}) {
 function tierFolds(region) {
   try { const saved=JSON.parse(localStorage.getItem(`jobapp:tier-folds:${region}`)||'{}');return saved&&typeof saved==='object'?saved:{}; } catch { return {}; }
 }
-function TrackerTab({region,jobs,setJobs,onOpen,resumeDb,formatting,initialStatus,onAdd,focusJobId,onFocused,desk,go}) {
-  const [filter,setFilter]=useState(initialStatus||'all'),[tierFilter,setTierFilter]=useState('all'),[search,setSearch]=useState(''),[showBatch,setShowBatch]=useState(false),[folds,setFolds]=useState(()=>tierFolds(region)),[groups,setGroups]=useState(()=>{try{return JSON.parse(localStorage.getItem(`jobapp:groups:${region}`)||'{}');}catch{return {};}}),[focusId,setFocusId]=useState(focusJobId||null),[announcement,setAnnouncement]=useState('');
-  useEffect(()=>{if(!focusJobId)return;const job=jobs.find(j=>j.id===focusJobId);if(!job)return;setFilter('all');if(job.status==='interested')foldTier(tierKey(job),true);foldGroup(groupFor(display(job)),true);setFocusId(focusJobId);},[focusJobId,jobs]);
-  useEffect(()=>{if(!focusId)return;const b=document.querySelector(`[data-job="${CSS.escape(String(focusId))}"] .job-open`);if(b?.checkVisibility()){b.focus();setFocusId(null);onFocused?.();}},[focusId,jobs,folds,groups,filter]);
-  const foldTier=(tier,open)=>setFolds(old=>{const next={...old,[tier]:open};try{localStorage.setItem(`jobapp:tier-folds:${region}`,JSON.stringify(next));}catch{}return next;});
-  const foldGroup=(id,open)=>setGroups(old=>{const next={...old,[id]:open};try{localStorage.setItem(`jobapp:groups:${region}`,JSON.stringify(next));}catch{}return next;});
-  const linked=job=>desk.kits.find(k=>k.jobRef?.region===region&&String(k.jobRef.id)===String(job.id));
-  const record=kit=>desk.progress.find(r=>r.id===kit?.id)||{};
-  const display=job=>{const kit=linked(job);return Ledger.state(kit,record(kit),job);};
-  useListMovement('[data-job]',jobs.map(j=>`${j.id}:${j.status}`).join(','));
-  const groupFor=state=>({talking:'talk',offer:'talk',yours:'ready',ready:'ready',sent:'sent',saved:'want',working:'working',quiet:'quiet',closed:'shut'})[state]||'shut';
-  const groupNames={talk:T('沟通中','Talking'),ready:T('待发送','Ready to send'),sent:T('已投递','Sent'),want:T('已收藏','Saved'),working:T(cecShown()?'在职·计工时':'在职',cecShown()?'Working (CEC hours)':'Working'),quiet:T('未回复','No reply'),shut:T('已结束','Closed')};
-  const filtered=jobs.filter(j=>(tierFilter==='all'||tierKey(j)===tierFilter)&&(!search||`${j.company} ${j.role} ${j.location}`.toLowerCase().includes(search.toLowerCase()))).sort((a,b)=>String(a.company||'').localeCompare(String(b.company||'')));
-  const visible=filtered.filter(j=>filter==='all'||j.status===filter||groupFor(display(j))===filter);
-  const updateStatus=async(id,status)=>HubSettingsRuntime.track(async()=>{
-    const job=jobs.find(j=>j.id===id);if(!job)return;
-    const updated=jobs.map(j=>j.id===id?{...j,...Ledger.jobStatusPatch(j,status)}:j);
-    setFilter('all');if(status==='interested')foldTier(tierKey(job),true);
-    foldGroup(groupFor(Ledger.state(null,{},updated.find(j=>j.id===id))),true);
-    const kit=linked(job);
-    if(kit){const ok=await desk.update(kit.id,r=>Ledger.progressForStatus(r,status),{jobStatus:status});if(!ok)return;}
-    else{setJobs(updated);await saveJson(`${region}:jobs`,updated);}
-    setFocusId(id);setAnnouncement(T(`${job.role}：${statusLabel(status)}`,`${job.role}: ${statusLabel(status)}`));
-  });
-  const clear=()=>{setFilter('all');setTierFilter('all');setSearch('');};
-  const decisionFact=job=>{
-    const kit=linked(job),progress=record(kit),state=display(job);
-    const sentAt=progress.appliedAt||job.appliedAt;
-    const sentAge=Ledger.age(sentAt);
-    if(state==='offer')return stateName('offer');
-    if(['sent','quiet'].includes(state)&&sentAge!=null)return T(`已投递 ${sentAge} 天`,`Sent ${sentAge} days ago`);
-    if(progress.outcome)return `${kitOutcomeLabel(progress.outcome)}${progress.outcomeDate?' '+ledgerDate(progress.outcomeDate):''}`;
-    const deadline=kit?.deadline||job.applicationDeadline;
-    if(deadline&&!['closed','working','talking'].includes(state))return `${ApplyKits.days(deadline,localISO(new Date()))<0?T('已截止 ','Closed '):T('截止 ','Closes ')}${ledgerDate(deadline)}`;
-    const firstLine=text=>String(text||'').split(/\n|\s[—–]\s/)[0].trim();
-    if(state==='talking')return firstLine(progress.outcomeNote||job.notes);
-    if(['sent','quiet'].includes(state))return T('未记录投递日期','No send date');
-    if(state==='working')return job.startDate?T(`${ledgerDate(job.startDate)} 入职`,`Since ${ledgerDate(job.startDate)}`):job.location||'';
-    if(state==='closed')return job.status==='interview_rejected'?T('面试后结束','After an interview'):job.statusChangedAt?ledgerDate(job.statusChangedAt):'';
-    return job.location||'';
-  };
-  const card=job=>{
-    const role=job.role||T('（无职位名）','(no title)'),company=job.company||T('（无公司）','(no company)'),fact=decisionFact(job);
-    return <li key={job.id} className="job application-row" data-status={job.status} data-job={job.id} data-entry="row">
-      <button className="job-open" title={`${role} · ${company}${fact?` · ${fact}`:''}`} onClick={()=>onOpen(job.id)}><b className="role">{role}</b><span className="job-line"><span className="job-sub">{company}</span>{fact&&<span className="row-fact">{fact}</span>}</span></button>
-      <details className="job-move" onKeyDown={e=>{
-        const d=e.currentTarget,items=[...d.querySelectorAll('[data-move-status]')];
-        if(e.key==='Escape'){e.preventDefault();e.stopPropagation();d.open=false;d.querySelector('summary').focus();}
-        if(['ArrowDown','ArrowUp','Home','End'].includes(e.key)){e.preventDefault();d.open=true;const i=items.indexOf(document.activeElement);items[e.key==='Home'?0:e.key==='End'?items.length-1:(i+(e.key==='ArrowDown'?1:-1)+items.length)%items.length]?.focus();}
-      }} onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget))e.currentTarget.open=false;}}><summary aria-label={T(`移动「${role}」到…`,`Move ${role} to…`)}><Icon name="dots"/></summary><div className="move-options" role="group" aria-label={T('移至状态','Move to status')}>{STATUSES.filter(st=>st.id!==job.status).map(st=><button type="button" key={st.id} data-move-status={st.id} onClick={e=>{e.currentTarget.closest('details').open=false;updateStatus(job.id,st.id);}}>{stName(st)}</button>)}</div></details>
-    </li>;
-  };
-  return <div className="tracker-view">{showBatch&&<BatchTailorModal region={region} jobs={jobs} setJobs={setJobs} resumeDb={resumeDb} formatting={formatting} onClose={()=>setShowBatch(false)}/>}
-    <div className="list-header"><PageHead title={T('申请清单','Applications')}/><Btn variant="primary" onClick={onAdd}>{T('添加职位','Add job')}</Btn><label className="sr-only" htmlFor="trk-search">{T('搜索申请','Search applications')}</label><input id="trk-search" type="search" placeholder={T('搜索申请','Search applications')} value={search} onChange={e=>setSearch(e.target.value)}/><details className="filter-tools"><summary>{T('筛选与工具','Filters & tools')}<Icon name="down" size={14}/></summary><div><label htmlFor="trk-tier">{T('梯队','Tier')}</label><select id="trk-tier" value={tierFilter} onChange={e=>setTierFilter(e.target.value)}><option value="all">{T('全部梯队','All tiers')}</option>{TIERS.map(t=><option key={t.id} value={t.id}>{T(t.zh,t.en)}</option>)}<option value="">{T('未分级','Unranked')}</option></select>{lsGet('anthropicKey')&&<Btn onClick={()=>setShowBatch(true)}>{T('为多个职位定制简历','Tailor résumés for several jobs')}</Btn>}<button className="btn" onClick={()=>{prefillGhost(jobs.filter(j=>j.status==='interested'));go('ghost');}}>{T('检查收藏','Check saved rows')}</button></div></details>{(filter!=='all'||tierFilter!=='all'||search)&&<Btn onClick={clear}>{T('清除筛选','Clear filters')}</Btn>}</div>
-    <DeskError desk={desk}/>{(search||tierFilter!=='all'||filter!=='all')&&<p className="applications-meta" role="status">{T(`找到 ${visible.length} 条`,`${visible.length} matches`)}</p>}<p id="pipeline-announcement" className="sr-only" role="status" aria-live="polite">{announcement}</p>
-    <div className="pipeline application-list" data-region={region}>{Object.keys(groupNames).map(group=>{
-      const items=visible.filter(j=>groupFor(display(j))===group);if(!items.length)return null;
-      return <section className={`pipeline-stage s-${group}`} data-stage={group} key={group}><details className="application-group" open={groups[group]??!['quiet','shut'].includes(group)}><summary onClick={e=>{e.preventDefault();foldGroup(group,!(groups[group]??!['quiet','shut'].includes(group)));}}><GroupStamp group={group}/><h2>{groupNames[group]}</h2><span className="stage-n">{items.length}</span><Icon name="chevron" size={14}/></summary>
-        {group==='want'?[...TIERS.map(t=>t.id),''].map(id=>{const tierJobs=items.filter(j=>tierKey(j)===id);if(!tierJobs.length)return null;return <details className="pipeline-tier" key={id} data-tier={id||'none'} open={folds[id]??(id==='T1'||id==='')}><summary onClick={e=>{e.preventDefault();foldTier(id,!(folds[id]??(id==='T1'||id==='')));}}><Icon name="chevron" size={12}/><span>{id?T(`第 ${id.slice(1)} 梯队`,`Tier ${id.slice(1)}`):T('未分级','Unranked')}</span><span className="stage-n">{tierJobs.length}</span></summary><ul className="pipeline-cards">{tierJobs.map(card)}</ul></details>;}):<ul className="pipeline-cards">{items.map(card)}</ul>}
-      </details></section>;
-    })}</div>{!visible.length&&<div className="empty"><h2>{jobs.length?T('没有符合这些筛选条件的申请','No applications match these filters'):T(`${rName(REGION_BY[region])}还没有申请`,`No applications in ${rName(REGION_BY[region])} yet`)}</h2><Btn onClick={jobs.length?clear:onAdd}>{jobs.length?T('清除筛选','Clear filters'):T('添加职位','Add job')}</Btn></div>}
-  </div>;
-}
 
-
-// ════════════════════════════════════════════════════════════════
-// PDF / HTML UPLOAD + PREVIEW FIELD
 // ════════════════════════════════════════════════════════════════
 
 // A PDF for this job (the tailored resume, or the cover letter): read from this browser first, then from the repo;
@@ -2615,12 +2511,13 @@ function JobDetail({ region, job, resumeDb, formatting, glossary, library, jobs,
   const [form, setForm]       = useState({...job});
   const [saving, setSaving]   = useState(false);
   const [notesSaved, setNotesSaved] = useState(false);
+  const [part, setPart]       = useState('');
   const openedWith=useRef(SafeMerge.snapshot(job)),latestForm=useRef(form);latestForm.current=form;
   useSettingsDraft((editing&&!SafeMerge.same(form,job))||(form.notes||'')!==(job.notes||''));
   const h1 = useRef(null);
 
   useEffect(() => { setForm({...job}); setEditing(false); }, [job.id]);
-  useEffect(() => { if (h1.current) h1.current.focus(); }, [job.id]);   // opening a job lands on its name
+  useEffect(() => { window.scrollTo(0, 0); if (h1.current) h1.current.focus({preventScroll:true}); }, [job.id]);   // opening a job lands on its name
 
   const set = (k,v) => setForm(f=>({...f,[k]:v}));
   const updateJob = async patch => {return HubSettingsRuntime.track(async()=>{/* settings workflow */
@@ -2663,64 +2560,115 @@ function JobDetail({ region, job, resumeDb, formatting, glossary, library, jobs,
     ] : []),
   ];
 
+  const record = kit && desk?.progress.find(r => r.id === kit.id) || {};
+  const state = Ledger.state(kit, record, job), group = Book.group(job, state), isSent = group === 'sent';
+  const stamp = record.appliedAt || job.appliedAt || '';
+  const link = jobLink(job), proof = typeof job.proof === 'string' ? job.proof.trim() : '', version = typeof job.resumeVersion === 'string' ? job.resumeVersion.trim() : '';
+  const hasCall = isSent && !!(job.notes || job.jdText);
+  const hasSent = !!(proof || version || link || kit || job.applyMethod || !isSent && (job.hold || Book.need(job)));
+  const tabs = [hasCall && ['call', T('如果来电','If they call')], hasSent && ['sent', isSent ? T('发出的内容','What was sent') : T('备好的内容','What is ready')], ['notes', T('备注与详情','Notes and details')], ['files', T('文件与提示词','Files and prompts')]].filter(Boolean);
+  const shown = tabs.some(x => x[0] === part) ? part : tabs[0][0];
+  const need = Book.need(job);
+  const log = [
+    job.dateAdded && [job.dateAdded, T('收藏','Saved')],
+    job.prepared && [job.prepared, T('材料备好','Papers ready')],
+    isSent && stamp && [stamp, T('投出','Sent')],
+    job.statusChangedAt && job.status !== 'applied' && job.status !== 'interested' && [job.statusChangedAt, statusLabel(job.status)],
+  ].filter(Boolean);
+  const escape = e => {
+    if (e.key !== 'Escape' || e.defaultPrevented || editing || document.querySelector('dialog[open]') || e.target.closest?.('input,textarea,select,[contenteditable="true"]')) return;
+    onBack();
+  };
+
   return (
-    <>
-      <button type="button" className="back-link" onClick={onBack}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg>{T('返回申请清单','Back to Applications')}</button>
+    <div className="job-detail-sheet" onKeyDown={escape}>
+      <button type="button" className="back-link" onClick={onBack}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg>{T('全部申请','All applications')}</button>
       {desk&&<DeskError desk={desk}/>}
-      <div className="page-head">
-        <div className="titles">
-          <h1 id="job-sheet-title" ref={h1} tabIndex={-1}>{form.role || T('（无职位名）','(no title)')}</h1>
-          <p className="sub">{form.company || T('（无公司）','(no company)')}{form.location ? ` · ${form.location}` : ''}{t ? ` · ${T(t.zh, t.en)}` : ''}</p>
-        </div>
-        <div className="acts">
-          <StatusField value={form.status} onChange={val => { set('status', val); updateJob({ status: val }); }} name={T('状态','Status')} />
-          {kit && <a className="btn btn-primary" href={kitHref(kit)}>{T('打开投递材料包','Open the Apply kit')}</a>}
-          {!editing && <Btn onClick={() => {openedWith.current=SafeMerge.snapshot(job);setEditing(true);}}>{T('编辑详情','Edit details')}</Btn>}
-        </div>
-      </div>
-      <div className="stack">
-        {!editing ? (
-          <section className="sheet-facts" aria-labelledby="det-h">
-            <h2 id="det-h" className="sr-only">{T('详情','Details')}</h2>
-            <dl className="kv4">{kv.filter(([, val]) => val && val !== dash && val !== `${dash} · ${dash}`).map(([k, val]) => <div key={k}><dt>{k}</dt><dd>{val}</dd></div>)}</dl>
-          </section>
-        ) : (
-          <section className="card" aria-labelledby="edit-h">
-            <div className="card-head"><h2 id="edit-h">{T('编辑详情','Edit details')}</h2></div>
-            <JobFields form={form} set={set} idPrefix="ed" />
-            <Fld id="ed-jd" label={T('职位描述','Job description')}>
-              <textarea id="ed-jd" className="jd-box mono" value={form.jdText || ''} onChange={e => set('jdText', e.target.value)} />
-            </Fld>
-            <div className="form-acts">
-              <Btn onClick={cancelEdit}>{T('取消','Cancel')}</Btn>
-              <Btn variant="primary" onClick={handleSaveAll} disabled={saving}>{saving ? T('保存中…','Saving…') : T('保存更改','Save changes')}</Btn>
+      <div className="jobpage">
+        <div className="job-main">
+          <header className="jh">
+            <h1 id="job-sheet-title" ref={h1} tabIndex={-1}>{form.company || T('（无公司）','(no company)')}</h1>
+            <p className="jh-role">{form.role || T('（无职位名）','(no title)')}</p>
+            <p className="facts">{form.location && <span>{form.location}</span>}{form.salaryRange && <span>{form.salaryRange}</span>}{t && <span>{T(t.zh, t.en)}</span>}{cecShown() && teerOf(form.noc) && <span>TEER {teerOf(form.noc)}</span>}{ApplyKits.url(link) && <a href={link} target="_blank" rel="noreferrer">{T('招聘页面','Posting')} <Icon name="open" size={14}/></a>}</p>
+            <div className="acts">
+              {!isSent && <Btn variant="primary" onClick={() => { set('status','applied'); updateJob({ status:'applied' }); }}>{T('标记已投递','Mark sent')}</Btn>}
+              {kit && <a className="btn" href={kitHref(kit)}>{T('打开投递材料包','Open the Apply kit')}</a>}
             </div>
-          </section>
-        )}
-        <AiPromptSection resumeDb={resumeDb} job={form} formatting={formatting} glossary={glossary} tailoredResume={form.tailoredResume||''} library={library} region={region} onOpenProfile={onOpenProfile} />
-        <div className="slots-wrap">
-          <div className="card-head"><h2>{T('这份申请的 PDF','PDFs for this application')}</h2><details className="page-help"><summary aria-label={T('怎么拿到 PDF','How to get the PDFs')}><Icon name="info"/></summary><p className="hint">{T('从 Claude 拿 PDF：打开 Analysis 工具，粘贴提示词，下载生成的文件，再上传到这里。多数投递系统要分开上传简历和求职信；只要一个文件时（比如用邮件投递），求职信提示词已经让 Claude 做成两页：第一页简历，第二页求职信。文件保存在你仓库的 data/files/ 里，并缓存在这个浏览器中。',
-            'Get the PDF from Claude: turn on the Analysis tool, paste the prompt, download the file, upload it here. Most application portals take the resume and the cover letter as separate files; when one file is wanted (an email application, say), the cover-letter prompt already asks Claude for two pages, the resume first. Files are saved to data/files/ in your repo and cached in this browser.')}</p></details></div>
-          <div className="slots">
-            <PdfUploadField label={T('定制简历 · PDF','Tailored resume · PDF')} pdfKey={`${region}:${job.id}:resume`} />
-            <PdfUploadField label={T('求职信 · PDF','Cover letter · PDF')} pdfKey={`${region}:${job.id}:cover`} />
+          </header>
+          <div className="jt" role="tablist">{tabs.map(([k, l]) => <button type="button" role="tab" key={k} id={`jt-${k}`} data-part={k} aria-selected={shown === k} aria-controls={`jp-${k}`} onClick={() => setPart(k)}>{l}</button>)}</div>
+          {hasCall && <div role="tabpanel" id="jp-call" aria-labelledby="jt-call" hidden={shown !== 'call'}>
+            {job.notes && <section className="sec"><h2>{T('我的备注','My notes')}</h2><p className="words">{job.notes}</p></section>}
+            {job.jdText && <section className="sec"><h2>{T('招聘启事写了什么','What the posting says')}</h2><p className="words">{job.jdText}</p></section>}
+          </div>}
+          {hasSent && <div role="tabpanel" id="jp-sent" aria-labelledby="jt-sent" hidden={shown !== 'sent'}>
+            <dl className="sentlist">
+              {!isSent && job.hold && <div><dt>{T('暂缓原因','Why it waits')}</dt><dd>{String(job.hold)}</dd></div>}
+              {!isSent && need && <div><dt>{T('还差什么','What it needs')}</dt><dd>{needName(need)}</dd></div>}
+              {proof && <div><dt>{T('回执','Receipt')}</dt><dd>{proof}</dd></div>}
+              {version && <div><dt>{T('简历版本','Resume version')}</dt><dd>{version}</dd></div>}
+              {job.applyMethod && <div><dt>{T('投递方式','Apply method')}</dt><dd>{job.applyMethod}</dd></div>}
+              {link && <div><dt>{T('链接','Link')}</dt><dd>{ApplyKits.url(link) ? <a href={link} target="_blank" rel="noreferrer">{link}</a> : link}</dd></div>}
+              {kit && <div><dt>{T('投递材料包','Apply kit')}</dt><dd><a href={kitHref(kit)}>{T('求职信和表格答案','Cover letter and form answers')}</a></dd></div>}
+            </dl>
+          </div>}
+          <div role="tabpanel" id="jp-notes" aria-labelledby="jt-notes" hidden={shown !== 'notes'}>
+            <div className="stack">
+              <section className="card" aria-labelledby="notes-h">
+                <div className="card-head"><h2 id="notes-h">{T('我的备注','My notes')}</h2></div>
+                <textarea id="det-notes" aria-labelledby="notes-h" rows={3} value={form.notes||''} onChange={e=>set('notes',e.target.value)}
+                  placeholder={T('招聘者姓名、沟通内容、未录用原因、面试感受…','Recruiter names, conversation notes, reasons for a decision, interview impressions…')} />
+                <div className="form-acts"><Btn onClick={handleSaveNotes}>{notesSaved ? T('已保存','Saved') : T('保存备注','Save notes')}</Btn></div>
+              </section>
+              {!editing ? (
+                <section className="sheet-facts" aria-labelledby="det-h">
+                  <div className="card-head"><h2 id="det-h">{T('详情','Details')}</h2><Btn onClick={() => {openedWith.current=SafeMerge.snapshot(job);setEditing(true);}}>{T('编辑详情','Edit details')}</Btn></div>
+                  <dl className="kv4">{kv.filter(([, val]) => val && val !== dash && val !== `${dash} · ${dash}`).map(([k, val]) => <div key={k}><dt>{k}</dt><dd>{val}</dd></div>)}</dl>
+                </section>
+              ) : (
+                <section className="card" aria-labelledby="edit-h">
+                  <div className="card-head"><h2 id="edit-h">{T('编辑详情','Edit details')}</h2></div>
+                  <JobFields form={form} set={set} idPrefix="ed" />
+                  <Fld id="ed-jd" label={T('职位描述','Job description')}>
+                    <textarea id="ed-jd" className="jd-box mono" value={form.jdText || ''} onChange={e => set('jdText', e.target.value)} />
+                  </Fld>
+                  <div className="form-acts">
+                    <Btn onClick={cancelEdit}>{T('取消','Cancel')}</Btn>
+                    <Btn variant="primary" onClick={handleSaveAll} disabled={saving}>{saving ? T('保存中…','Saving…') : T('保存更改','Save changes')}</Btn>
+                  </div>
+                </section>
+              )}
+              {form.jdText && (
+                <details className="fold jd-orig">
+                  <summary>{T('原始职位描述','Original job description')}</summary>
+                  <pre className="sunken">{form.jdText}</pre>
+                </details>
+              )}
+              <div className="sheet-foot"><Btn className="btn-quiet" onClick={deleteJob}>{T('删除这条投递','Delete application')}</Btn></div>
+            </div>
+          </div>
+          <div role="tabpanel" id="jp-files" aria-labelledby="jt-files" hidden={shown !== 'files'}>
+            <div className="stack">
+              <div className="slots-wrap">
+                <div className="card-head"><h2>{T('这份申请的 PDF','PDFs for this application')}</h2><details className="page-help"><summary aria-label={T('怎么拿到 PDF','How to get the PDFs')}><Icon name="info"/></summary><p className="hint">{T('从 Claude 拿 PDF：打开 Analysis 工具，粘贴提示词，下载生成的文件，再上传到这里。多数投递系统要分开上传简历和求职信；只要一个文件时（比如用邮件投递），求职信提示词已经让 Claude 做成两页：第一页简历，第二页求职信。文件保存在你仓库的 data/files/ 里，并缓存在这个浏览器中。',
+                  'Get the PDF from Claude: turn on the Analysis tool, paste the prompt, download the file, upload it here. Most application portals take the resume and the cover letter as separate files; when one file is wanted (an email application, say), the cover-letter prompt already asks Claude for two pages, the resume first. Files are saved to data/files/ in your repo and cached in this browser.')}</p></details></div>
+                <div className="slots">
+                  <PdfUploadField label={T('定制简历 · PDF','Tailored resume · PDF')} pdfKey={`${region}:${job.id}:resume`} />
+                  <PdfUploadField label={T('求职信 · PDF','Cover letter · PDF')} pdfKey={`${region}:${job.id}:cover`} />
+                </div>
+              </div>
+              <AiPromptSection resumeDb={resumeDb} job={form} formatting={formatting} glossary={glossary} tailoredResume={form.tailoredResume||''} library={library} region={region} onOpenProfile={onOpenProfile} />
+            </div>
           </div>
         </div>
-        <section className="card" aria-labelledby="notes-h">
-          <div className="card-head"><h2 id="notes-h">{T('我的备注','My notes')}</h2></div>
-          <textarea id="det-notes" aria-labelledby="notes-h" rows={3} value={form.notes||''} onChange={e=>set('notes',e.target.value)}
-            placeholder={T('招聘者姓名、沟通内容、未录用原因、面试感受…','Recruiter names, conversation notes, reasons for a decision, interview impressions…')} />
-          <div className="form-acts"><Btn onClick={handleSaveNotes}>{notesSaved ? T('已保存','Saved') : T('保存备注','Save notes')}</Btn></div>
-        </section>
-        {form.jdText && (
-          <details className="fold jd-orig">
-            <summary>{T('原始职位描述','Original job description')}</summary>
-            <pre className="sunken">{form.jdText}</pre>
-          </details>
-        )}
-        <div className="sheet-foot"><Btn className="btn-quiet" onClick={deleteJob}>{T('删除这条投递','Delete application')}</Btn></div>
+        <aside className="job-side">
+          <div className={`stamp${isSent ? '' : ' off'}`}><big>{!isSent ? T('未投出','Not sent') : proof ? T('已送达','Received') : T('已投出','Sent')}</big>{isSent && (stamp ? `${shortDay(stamp)} ${Book.timeOf(stamp)}` : T('没有记录日期','No date recorded'))}</div>
+          {proof && <p className="proof-words">{proof}</p>}
+          <h2>{T('进展','Where it stands')}</h2>
+          <div className="where" role="radiogroup" aria-label={T('状态','Status')}>{STATUSES.map(st => <button type="button" role="radio" key={st.id} data-status-set={st.id} aria-checked={form.status === st.id} onClick={() => { if (form.status === st.id) return; set('status', st.id); updateJob({ status: st.id }); }}>{stName(st)}</button>)}</div>
+          {!!log.length && <><h2>{T('经过','What happened')}</h2><ul className="log">{log.map(([at, what], i) => <li key={i}><span>{shortDay(at)} {Book.timeOf(at)}</span>{what}</li>)}</ul></>}
+        </aside>
       </div>
-    </>
+    </div>
   );
 }
 
@@ -3548,7 +3496,7 @@ function DiagnosisTab({ diagnosis, setDiagnosis }) {
 // REGION APP
 // ════════════════════════════════════════════════════════════════
 
-function RegionApp({ region, tab, go, openJobId, setOpenJobId, trackerStatus, onCount, openSettings, sharedErr, sharedLoading, onRetryShared, desk, resumeDb, sections, updateSections, formatting, setFormatting, glossary, setGlossary, library, setLibrary, diagnosis, setDiagnosis }) {
+function RegionApp({ region, tab, go, openJobId, setOpenJobId, trackerStatus, forYou, onCount, openSettings, sharedErr, sharedLoading, onRetryShared, desk, resumeDb, sections, updateSections, formatting, setFormatting, glossary, setGlossary, library, setLibrary, diagnosis, setDiagnosis }) {
   const regionMeta = REGIONS.find(r=>r.id===region);
   const regionLabel = rName(regionMeta);
   const [jobs, setJobs] = useState([]);
@@ -3557,6 +3505,7 @@ function RegionApp({ region, tab, go, openJobId, setOpenJobId, trackerStatus, on
   const [loadErr, setLoadErr] = useState(null);
   const [attempt, setAttempt] = useState(0);
   const retryReadDone = useRef(null);
+  const [ghostFill, setGhostFill] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -3578,10 +3527,10 @@ function RegionApp({ region, tab, go, openJobId, setOpenJobId, trackerStatus, on
   const shared = T('所有地区共用','Shared by all regions');
   const eyebrow = tabMeta.scope === 'region' ? regionLabel : shared;
   // The Ghost check reads nothing from the repo, so it works before (and without) any GitHub setup
-  if (tab === 'ghost') return <GhostTab eyebrow={eyebrow} />;
-  if (tab === 'apply') return <ApplyTab openSettings={openSettings} desk={desk} go={go}/>;
+  if (tab === 'ghost') return <><SubNav tab={tab} go={go}/><OldSaved jobs={jobs} onFill={()=>setGhostFill(n=>n+1)}/><GhostTab key={ghostFill} eyebrow={eyebrow} /></>;
+  if (tab === 'apply') return <><SubNav tab={tab} go={go}/><ApplyTab openSettings={openSettings} desk={desk} go={go}/></>;
   if (tab === 'about') return <AboutTab go={go} openSettings={openSettings}/>;
-  if (tab === 'now') return <>{loadErr&&<ErrorCard title={T('没能读取地区申请','Couldn’t read regional applications')} error={loadErr} onRetry={()=>setAttempt(a=>a+1)} openSettings={openSettings}/>}<NowTab region={region} jobs={jobs} desk={desk} go={go} openSettings={openSettings}/></>;
+  const today = tab === 'now' || tab === 'tracker';
   if (loading) return (
     <>
       <PageHead eyebrow={eyebrow} title={T(tabMeta.zh, tabMeta.label)} />
@@ -3592,13 +3541,13 @@ function RegionApp({ region, tab, go, openJobId, setOpenJobId, trackerStatus, on
     </>
   );
 
-  if (tabMeta.scope === 'region' && loadErr) return (
+  if ((tabMeta.scope === 'region' || today) && loadErr) return (
     <>
       <PageHead eyebrow={eyebrow} title={T(tabMeta.zh, tabMeta.label)} />
       <ErrorCard title={T(`没能从 GitHub 读到${regionLabel}的投递`, `Couldn’t read your ${regionLabel} applications from GitHub`)} error={loadErr} onRetry={() => setAttempt(a => a + 1)} openSettings={openSettings} />
     </>
   );
-  if (tabMeta.scope === 'shared' && sharedLoading) return (
+  if (!today && tabMeta.scope === 'shared' && sharedLoading) return (
     <>
       <PageHead eyebrow={eyebrow} title={T(tabMeta.zh, tabMeta.label)} />
       <div className="card loading" aria-busy="true">
@@ -3607,20 +3556,21 @@ function RegionApp({ region, tab, go, openJobId, setOpenJobId, trackerStatus, on
       </div>
     </>
   );
-  if (tabMeta.scope === 'shared' && sharedErr) return (
+  if (!today && tabMeta.scope === 'shared' && sharedErr) return (
     <>
       <PageHead eyebrow={eyebrow} title={T(tabMeta.zh, tabMeta.label)} />
       <ErrorCard title={T('没能从 GitHub 读到你的资料','Couldn’t read your profile from GitHub')} error={sharedErr} onRetry={onRetryShared} openSettings={openSettings} />
     </>
   );
 
-  const openJob = tab === 'tracker' ? jobs.find(j=>j.id===openJobId) : null;
+  const openJob = today ? jobs.find(j=>j.id===openJobId) : null;
 
   return (
     <>
       {tab==='addjob'  && <AddJobTab resumeDb={resumeDb} formatting={formatting} glossary={glossary} library={library} jobs={jobs} setJobs={setJobs} region={region} onSaved={id=>{setFocusJob(id);go('tracker');window.dispatchEvent(new CustomEvent('jobapp:toast',{detail:T('已加入收藏','Added to Saved')}));}} onOpenProfile={()=>go('profile')} />}
-      {tab==='tracker' && <TrackerTab region={region} jobs={jobs} setJobs={setJobs} resumeDb={resumeDb} formatting={formatting} initialStatus={trackerStatus} onAdd={()=>go('addjob')} onOpen={id=>setOpenJobId(id)} focusJobId={focusJob} onFocused={()=>setFocusJob(null)} desk={desk} go={go}/>}
-      {tab==='tracker' && openJob && <div className="job-detail-sheet"><Dialog labelId="job-sheet-title" wide onClose={()=>{setFocusJob(openJob.id);setOpenJobId(null);}}>{!DEMO&&<div className="sheet-save"><JobSaveStatus id="job-sheet-save-status"/></div>}<JobDetail kit={desk.kits.find(k=>k.jobRef?.region===region&&String(k.jobRef.id)===String(openJob.id))} desk={desk} region={region} job={openJob} resumeDb={resumeDb} formatting={formatting} glossary={glossary} library={library} jobs={jobs} setJobs={setJobs} onBack={()=>{ setFocusJob(openJob.id); setOpenJobId(null); }} onOpenProfile={()=>go('profile')} /></Dialog></div>}
+      <SubNav tab={tab} go={go}/>
+      {today && !openJob && <TodayTab region={region} jobs={jobs} setJobs={setJobs} desk={desk} go={go} resumeDb={resumeDb} formatting={formatting} initialStatus={trackerStatus} forYou={forYou} openSettings={openSettings} onOpen={id=>setOpenJobId(id)} focusJobId={focusJob} onFocused={()=>setFocusJob(null)}/>}
+      {openJob && <JobDetail key={openJob.id} kit={desk.kits.find(k=>k.jobRef?.region===region&&String(k.jobRef.id)===String(openJob.id))} desk={desk} region={region} job={openJob} resumeDb={resumeDb} formatting={formatting} glossary={glossary} library={library} jobs={jobs} setJobs={setJobs} onBack={()=>{ setFocusJob(openJob.id); setOpenJobId(null); }} onOpenProfile={()=>go('profile')} />}
       {tab==='profile' && <ProfileTab sections={sections} updateSections={updateSections} formatting={formatting} setFormatting={setFormatting} glossary={glossary} setGlossary={setGlossary} region={region} resumeDb={resumeDb} />}
       {tab==='diagnosis' && <DiagnosisTab diagnosis={diagnosis} setDiagnosis={setDiagnosis} />}
       {tab==='library' && <LibraryTab library={library} setLibrary={setLibrary} updateSections={updateSections} />}
@@ -3740,23 +3690,12 @@ function App() {
     };
     const observer=new MutationObserver(replaceLanguageIcon);observer.observe(document.querySelector('#root header.topbar'),{childList:true,subtree:true});replaceLanguageIcon();return()=>observer.disconnect();
   },[]);
-  useEffect(()=>{requestAnimationFrame(()=>document.fonts.load('600 32px \"Noto Serif SC Variable\"').catch(()=>{}));},[]);
   useEffect(()=>{const header=document.querySelector('#root header.topbar');const observer=new ResizeObserver(()=>document.documentElement.style.setProperty('--header-height',`${header.getBoundingClientRect().height}px`));observer.observe(header);return()=>observer.disconnect();},[]);
   const [region, setRegionState] = useState(regionFromUrl);
   regionNow = region;
   const [route,setRoute]=useState(()=>({tab:tabFromUrl(),hash:location.hash}));
   const tab=route.hash.startsWith('#apply/')?'apply':route.tab;
   const setTab=value=>setRoute({tab:value,hash:location.hash});
-  // Reveal the active phone tab without moving a deep-linked card vertically.
-  useEffect(() => {
-    const reveal = () => {
-      const links=document.querySelector('.nav-links'), active=links?.querySelector('[aria-current="page"]');
-      if (links && active && getComputedStyle(links).display === 'flex') links.scrollLeft=active.offsetLeft-links.offsetLeft-8;
-    };
-    const frame=requestAnimationFrame(reveal);
-    window.addEventListener('resize',reveal);
-    return () => {cancelAnimationFrame(frame); window.removeEventListener('resize',reveal);};
-  }, [tab]);
   const [openJobId, setOpenJobId]   = useState(null);
   const [trackerStatus, setTrackerStatus] = useState(null);
   const [jobCount, setJobCount]     = useState(null);
@@ -3771,13 +3710,6 @@ function App() {
   const [saveErr, setSaveErr]       = useState('');
   const [info, setInfo]             = useState('');
   const gearRef = useRef(null);
-  const phoneMenuRef = useRef(null);
-  useEffect(()=>{
-    const close=e=>{const d=phoneMenuRef.current;if(d?.open&&!d.contains(e.target))d.open=false;};
-    const escape=e=>{const d=phoneMenuRef.current;if(e.key==='Escape'&&d?.open){d.open=false;d.querySelector('summary').focus();}};
-    document.addEventListener('pointerdown',close);document.addEventListener('keydown',escape);
-    return()=>{document.removeEventListener('pointerdown',close);document.removeEventListener('keydown',escape);};
-  },[]);
   const latest = useRef({});
 
   useEffect(() => {
@@ -3908,7 +3840,6 @@ function App() {
   const openSettings = (opener,focus) => window.SuiteSettings?.open(focus==='#set-key'?'ai':focus==='appearance'?'app':focus?'connection':'app');
 
   const go = (t, opts = {}) => {
-    if(phoneMenuRef.current)phoneMenuRef.current.open=false;
     if (t !== tab || location.hash) { try { history.pushState(null, '', tabHref(t)); } catch (e) {} }
     setTab(t); setOpenJobId(opts.openJobId || null); setTrackerStatus(opts.status || null);
   };
@@ -3924,28 +3855,28 @@ function App() {
     : DEMO ? { short: T('演示','Demo'), long: T(' · 示例数据，不会保存',' · sample data, nothing is saved'), warn: true }
     : { short: T('未保存','Not saved'), long: T(' · 没有连接仓库',' · no repo connected'), warn: true };
   const skip = e => { e.preventDefault(); const h = document.querySelector('#main h1'); if (h) h.focus(); };
-  const navLink = t => (
-    <a key={t.id} href={tabHref(t.id)} aria-current={tab === t.id ? 'page' : undefined} onClick={e => { e.preventDefault(); go(t.id); }}>
-      <span className="ico"><Icon name={t.icon} size={16} /></span><span>{T(t.zh, t.label)}</span>
-      {t.id === 'tracker' && jobCount != null && <span className="cnt">{jobCount}</span>}
-    </a>
-  );
+  // four places; the older view ids (?tab=…) stay and each sits under one of them
+  const PLACES = [['now', T('今天','Today'), ['now','tracker']], ['addjob', T('找职位','Find jobs'), ['addjob','watchdog','ghost']], ['apply', T('材料','Papers'), ['apply','library','profile','diagnosis']], ['insights', T('数字','Numbers'), ['insights']]];
+  // Today keeps the address the Applications link had (?tab=tracker), so bookmarks and links into it still match
+  const navLink = ([id, label, holds]) => { const to = id === 'now' ? 'tracker' : id; return (
+    <a key={id} data-place={id} href={tabHref(to)} aria-current={holds.includes(tab) ? 'page' : undefined} onClick={e => { e.preventDefault(); go(to); }}>{label}</a>
+  ); };
 
   return (
     <>
       <a className="skip" href="#main" onClick={skip}>{T('跳到内容','Skip to content')}</a>
       <header className="topbar">
         <a className="brand" href={tabHref('now')} aria-label={T('ApplyLedger 首页','ApplyLedger home')} onClick={e=>{e.preventDefault();go('now');}}><BrandMark/><b>ApplyLedger</b></a>
+        <nav className="desktop-nav" aria-label={T('页面','Sections')}>{PLACES.map(navLink)}</nav>
+        {DEMO?<div id="job-save-status" className="demo-save">{T('示例','Demo')}</div>:<JobSaveStatus loading={!loaded||sharedLoading||desk.loading}/>}
         <HeaderMenu className="region-menu" onOpen={readRegionCounts} label={rName(REGION_BY[region])}>
           {REGIONS.filter(r=>regionCounts[r.id]!==0).map(r=><button role="menuitem" key={r.id} onClick={()=>setRegion(r.id)}>{rName(r)}<span>{regionCounts[r.id]??'…'}</span></button>)}
           {REGIONS.some(r=>regionCounts[r.id]===0)&&<p>{T('还没有申请','No applications yet')}</p>}{REGIONS.filter(r=>regionCounts[r.id]===0).map(r=><button role="menuitem" key={r.id} onClick={()=>setRegion(r.id)}>{rName(r)}<span>0</span></button>)}
         </HeaderMenu>
-        <nav className="desktop-nav" aria-label={T('页面','Sections')}>{['now','tracker','apply','insights','watchdog'].map(id=>navLink(TABS.find(t=>t.id===id)))}<HeaderMenu label={T('更多','More')}>{['profile','library','diagnosis','ghost'].map(id=><button key={id} role="menuitem" onClick={()=>go(id)}>{T(TABS.find(t=>t.id===id).zh,TABS.find(t=>t.id===id).label)}</button>)}</HeaderMenu></nav>
-        {DEMO?<div id="job-save-status" className="demo-save">{T('示例','Demo')}</div>:<JobSaveStatus loading={!loaded||sharedLoading||desk.loading}/>}
         <span data-settings-slot=""><button type="button" className="btn btn-ghost btn-icon suite-gear" id="nl-settings-button" onClick={e=>openSettings(e.currentTarget)} ref={node=>{gearRef.current=node;if(node)window.SuiteHeaderEntry?.mount(node);}} aria-haspopup="dialog" aria-label="Settings / 设置" aria-keyshortcuts="Meta+, Control+," title="Settings / 设置 (⌘,)">{GEAR}</button></span>
       </header>
       {DEMO&&demoNotice&&<div className="demo-notice"><span>{T('虚构示例，不会保存','Fictional sample · not saved')}</span><button onClick={()=>go('about')}>{T('了解原理','How it works')}</button><button className="dismiss-demo" aria-label={T('关闭示例说明','Dismiss sample notice')} onClick={()=>{setDemoNotice(false);try{localStorage.setItem('jobapp:demo-notice-dismissed','1');}catch{}}}><Icon name="x" size={14}/></button></div>}
-      <span className="font-probe" aria-hidden="true">.</span><nav className="bottom-nav" aria-label={T('页面','Sections')}>{['now','tracker','apply'].map(id=>navLink(TABS.find(t=>t.id===id)))}<HeaderMenu className="bottom-more" label={T('更多','More')}>{['insights','watchdog','profile','library','diagnosis','ghost'].map(id=><button key={id} role="menuitem" onClick={()=>go(id)}>{T(TABS.find(t=>t.id===id).zh,TABS.find(t=>t.id===id).label)}</button>)}</HeaderMenu></nav>
+      <nav className="bottom-nav" aria-label={T('页面','Sections')}>{PLACES.map(navLink)}</nav>
       <div className="shell">
         <main id="main" className="main">
           <div className="main-in">
@@ -3970,6 +3901,7 @@ function App() {
                 openJobId={openJobId}
                 setOpenJobId={setOpenJobId}
                 trackerStatus={trackerStatus}
+                forYou={route.hash==='#foryou'}
                 onCount={setJobCount}
                 openSettings={openSettings}
                 sharedErr={sharedErr}

@@ -3,15 +3,15 @@
 <html lang="en" data-suite-scale="fluid">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="script-src 'self' 'sha256-3zLLbLXBlNx34slDVnv9zr94g8i+6uj1q9Pt67qLNQo=' 'sha256-NRpteoAVfVihvCEQ3QMf/H/h7qCficmenJ6kk2FRouA=' 'sha256-1lt1JlYF7m66Y0fdxs4BdOVS4Teb8gt1K9P5wWNJIJc=' 'sha256-/KcYqFHeANDC2p4E2VzzOamt3S3UrbB1+uGHtTyAWko='">
+<meta http-equiv="Content-Security-Policy" content="script-src 'self' 'sha256-3zLLbLXBlNx34slDVnv9zr94g8i+6uj1q9Pt67qLNQo=' 'sha256-NRpteoAVfVihvCEQ3QMf/H/h7qCficmenJ6kk2FRouA=' 'sha256-1lt1JlYF7m66Y0fdxs4BdOVS4Teb8gt1K9P5wWNJIJc=' 'sha256-zO+ow6aPwh2QPA4EMdHnk/Ths+NcmjgpNWoBULmgEsM='">
 <script>/*zoom-unit*/(function(){try{if(!window.matchMedia||!matchMedia("(hover: hover) and (pointer: fine)").matches)return;var r=document.documentElement;function s(){if(outerWidth>0)r.style.setProperty("--win-w",outerWidth+"px")}s();["resize","load","pageshow"].forEach(function(e){addEventListener(e,s)})}catch(e){}})();</script>
 <script src="assets/settings-standard/core.js"></script>
 <script src="assets/settings-standard/save-status.js"></script>
 <script>/* appearance boot — runs before any stylesheet so the stored palette and light/dark apply on the first paint */(function(){try{var d=document.documentElement,L=window.localStorage,t=L.getItem(HubSettingsContract.preferenceKey("nl-theme")),s=L.getItem(HubSettingsContract.preferenceKey("nl-scheme"));if(s===null){var o=L.getItem(HubSettingsContract.preferenceKey("theme"))||L.getItem(HubSettingsContract.preferenceKey("qm-theme"));if(o==='dark'||o==='light')s=o;}if(t==='paper'||t==='ink')d.setAttribute('data-theme',t);d.setAttribute('data-scheme',s==='dark'?'dark':'light');}catch(e){}})();</script>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="description" content="ApplyLedger: job applications, one pipeline per region, kept in a private repo you own. A tracker, a pipeline chart and an hours ledger for the Canadian Experience Class; the AI prompts run in your own Claude.ai.">
-<meta name="theme-color" content="#14243b" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#0a111b" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0f1220" media="(prefers-color-scheme: dark)">
 <title>ApplyLedger</title>
 <link rel="icon" href="assets/app-logo/logo.svg" type="image/svg+xml">
 <link rel="icon" href="assets/app-logo/32.png" sizes="32x32" type="image/png">
@@ -31,11 +31,9 @@
 <link rel="stylesheet" href="assets/settings-standard/save-status.css">
 <link rel="stylesheet" href="assets/save-status-adapter.css">
 <link rel="stylesheet" href="assets/settings-standard/scale.css?v=1.0.0">
-<link rel="preload" href="assets/fonts/hanken-grotesk-latin-variable.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="preload" href="assets/fonts/noto-serif-sc/files/noto-serif-sc-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="assets/fonts/noto-serif-sc/index.css">
 <link rel="stylesheet" href="ledger.css">
 <link rel="stylesheet" href="desk.css">
+<link rel="stylesheet" href="today.css">
 <script src="assets/github-request-limit.js?v=97c43397e255"></script>
 <script src="assets/unsaved-copy.js?v=ae03e46ffe9c"></script>
 <script src="assets/first-read.js?v=2f2f84947f0e"></script>
@@ -735,6 +733,52 @@ async function saveLinkedFiles({ files, request, read, merge, ask, attempts = 4 
     }
   }
 }
+const Book = /* @__PURE__ */ (() => {
+  const NEEDS = ["account", "signin", "code", "consent", "check", "ready"];
+  const UNSENT = ["yours", "ready", "saved"];
+  const text = (v) => typeof v === "string" ? v.trim() : "";
+  const dayOf = (v) => {
+    if (!v) return "";
+    if (/^\d{4}-\d{2}-\d{2}$/.test(String(v))) return String(v);
+    const d = new Date(v);
+    return isNaN(d) ? "" : `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  };
+  const timeOf = (v) => {
+    if (!v || !/T\d\d:\d\d/.test(String(v))) return "";
+    const d = new Date(v);
+    return isNaN(d) ? "" : `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+  };
+  const group = (job, state) => !UNSENT.includes(state) ? "sent" : text(job.hold) ? "hold" : job.prepared ? "wait" : "saved";
+  const need = (job) => {
+    const n = text(job.need);
+    return !n ? "" : NEEDS.includes(n) ? n : "check";
+  };
+  const where = (state, outcome) => outcome === "withdrawn" ? "withdrawn" : { talking: "talking", offer: "offer", working: "working", quiet: "quiet", closed: "closed" }[state] || "sent";
+  function asks(jobs) {
+    const map = /* @__PURE__ */ new Map();
+    jobs.forEach((job) => {
+      const kind = need(job);
+      if (!kind || kind === "ready") return;
+      const key = /account|signin/.test(kind) ? `${kind}:${text(job.company).toLowerCase()}` : `${kind}:${job.id}`;
+      if (!map.has(key)) map.set(key, { key, kind, company: job.company, jobs: [] });
+      map.get(key).jobs.push(job);
+    });
+    return [...map.values()].map((a) => {
+      a.jobs.sort((x, y) => String(x.applicationDeadline || "9").localeCompare(String(y.applicationDeadline || "9")));
+      a.by = a.jobs.map((j) => dayOf(j.applicationDeadline)).filter(Boolean).sort()[0] || "";
+      a.id = `${a.key}:${a.jobs.map((j) => j.id).join(",")}`;
+      return a;
+    }).sort((x, y) => (x.by || "9").localeCompare(y.by || "9") || String(x.company || "").localeCompare(String(y.company || "")));
+  }
+  const weekOf = (day) => {
+    const [y, m, d] = day.split("-").map(Number);
+    const x = new Date(Date.UTC(y, m - 1, d));
+    x.setUTCDate(x.getUTCDate() - (x.getUTCDay() + 6) % 7);
+    return x.toISOString().slice(0, 10);
+  };
+  const daysBetween = (from, to) => Math.round((Date.parse(to + "T00:00:00Z") - Date.parse(from + "T00:00:00Z")) / 864e5);
+  return { NEEDS, dayOf, timeOf, group, need, where, asks, weekOf, daysBetween };
+})();
 function sampleApplyDesk() {
   const day = (n) => localISO(new Date(Date.now() + n * 864e5));
   const answers = [
@@ -983,106 +1027,6 @@ function useListMovement(selector, signature) {
 function ShortcutsHelp({ kind }) {
   return /* @__PURE__ */ React.createElement("details", { className: "keyboard-help" }, /* @__PURE__ */ React.createElement("summary", null, T("快捷键", "Keyboard shortcuts"), " ", /* @__PURE__ */ React.createElement("kbd", null, "?")), /* @__PURE__ */ React.createElement("p", null, kind === "kit" ? T("J / K 切换答案，C 复制，空格勾选步骤，G 然后 N 返回现在。", "J / K move between answers, C copies, Space checks a step, G then N opens Now.") : T("J / K 切换申请，Enter 打开，D 完成，H 明天再办。", "J / K move between applications, Enter opens, D finishes, H hides until tomorrow.")));
 }
-function NowTab({ jobs, region, desk, go, openSettings }) {
-  const [snoozed, setSnoozed] = useState(() => {
-    try {
-      return JSON.parse(localStorage.getItem("jobapp:snoozed") || "{}");
-    } catch {
-      return {};
-    }
-  });
-  const [undo, setUndo] = useState(null), [leaving, setLeaving] = useState("");
-  const rows = Ledger.entries(jobs, desk.kits, desk.progress, region);
-  const preparedThisWeek = desk.kits.filter((k) => {
-    return Ledger.inPeriod(k.preparedAt || k.handoff?.updatedAt, "week");
-  }).length;
-  const yours = rows.filter((r) => r.state === "yours" && !(snoozed[r.kit.id] > Date.now()));
-  useListMovement("[data-handoff]", yours.map((r) => r.id).join(","));
-  const coming = rows.filter((r) => r.state === "ready");
-  const talking = rows.filter((r) => ["talking", "offer"].includes(r.state));
-  const sent = rows.filter((r) => r.sentAt || r.job?.status === "applied");
-  const waiting = rows.filter((r) => ["sent", "quiet"].includes(r.state));
-  const old = jobs.filter((j) => j.status === "interested" && Ledger.age(j.dateAdded) > 30);
-  const open = (row) => {
-    if (row.kit) location.hash = kitHref(row.kit, Ledger.openSteps(row.kit, row.record)[0]?.id);
-    else go("tracker", { openJobId: row.job.id });
-  };
-  const hide = (row) => {
-    const tomorrow = /* @__PURE__ */ new Date();
-    tomorrow.setHours(24, 0, 0, 0);
-    const next = { ...snoozed, [row.kit.id]: tomorrow.getTime() };
-    setSnoozed(next);
-    try {
-      localStorage.setItem("jobapp:snoozed", JSON.stringify(next));
-    } catch {
-    }
-  };
-  const done = async (row) => {
-    if (leaving || desk.busy) return;
-    const step = Ledger.openSteps(row.kit, row.record)[0];
-    if (!step) return;
-    setLeaving(row.id);
-    await new Promise((resolve) => setTimeout(resolve, matchMedia("(prefers-reduced-motion:reduce)").matches ? 60 : 180));
-    const ok = await desk.update(row.kit.id, (r) => ({ ...r, handoffDone: { ...r.handoffDone, [step.id]: (/* @__PURE__ */ new Date()).toISOString() } }));
-    setLeaving("");
-    if (ok) setUndo({ id: row.kit.id, step: step.id });
-  };
-  useEffect(() => {
-    if (!undo) return;
-    const timer = setTimeout(() => setUndo(null), 6e3);
-    return () => clearTimeout(timer);
-  }, [undo]);
-  const keys = (e) => {
-    if (!Appearance.shortcutsOn() || e.target.closest('input,textarea,select,[contenteditable="true"]')) return;
-    const buttons = [...e.currentTarget.querySelectorAll("[data-handoff-open]")], index = buttons.indexOf(document.activeElement);
-    if (["j", "k"].includes(e.key.toLowerCase())) {
-      e.preventDefault();
-      buttons[(index + (e.key.toLowerCase() === "j" ? 1 : -1) + buttons.length) % buttons.length]?.focus();
-    }
-    if (e.key === "d" && index >= 0) {
-      e.preventDefault();
-      done(yours[index]);
-    }
-    if (e.key === "h" && index >= 0) {
-      e.preventDefault();
-      hide(yours[index]);
-    }
-    if (e.key === "?") {
-      e.preventDefault();
-      const d = e.currentTarget.querySelector(".keyboard-help");
-      if (d) {
-        e.currentTarget.querySelector(".activity-panel").open = true;
-        d.open = !d.open;
-      }
-    }
-  };
-  useEffect(() => {
-    document.addEventListener("keydown", keys);
-    return () => document.removeEventListener("keydown", keys);
-  });
-  const today = localISO(/* @__PURE__ */ new Date());
-  const compact = (row) => {
-    const note = (row.record?.outcomeNote || row.job?.notes || stateName(row.state)).split(/\n|\s[—–]\s/)[0];
-    const deadline = row.kit?.deadline || row.job?.applicationDeadline;
-    const when = deadline ? T("截止 ", "Closes ") + ledgerDate(deadline) : row.kit?.applyDate ? T("计划 ", "Planned ") + ledgerDate(row.kit.applyDate) : T("截止日未注明", "Deadline not listed");
-    return /* @__PURE__ */ React.createElement("li", { key: row.id, className: "compact-row", "data-entry": "row" }, /* @__PURE__ */ React.createElement("button", { className: "row-link", onClick: () => open(row) }, /* @__PURE__ */ React.createElement("span", { className: "row-main" }, /* @__PURE__ */ React.createElement("b", null, row.role), /* @__PURE__ */ React.createElement("i", null, row.company)), /* @__PURE__ */ React.createElement("span", { className: "row-sub" }, row.state === "offer" ? /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement(Icon, { name: "check", size: 12 }), " ", stateName("offer")) : row.state === "talking" ? note : /* @__PURE__ */ React.createElement(React.Fragment, null, when, " · ", row.kit ? T("材料齐全", "Kit ready") : T("尚无材料包", "No kit yet")))));
-  };
-  const waitingSummary = /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("h2", null, T("已投递，等回复", "Sent and waiting"), " ", /* @__PURE__ */ React.createElement("span", { className: "waiting-head-count" }, waiting.length)), /* @__PURE__ */ React.createElement(AgeStrip, { rows: waiting, onOpen: () => go("tracker", { status: "applied" }) }));
-  const empty = !jobs.length && !desk.kits.length && !desk.loading;
-  return /* @__PURE__ */ React.createElement("div", { className: "now-view" }, /* @__PURE__ */ React.createElement("div", { className: `now-desk${yours.length ? " has-slips" : ""}` }, /* @__PURE__ */ React.createElement("div", { className: "now-desk-main" }, /* @__PURE__ */ React.createElement("div", { className: "now-heading" }, /* @__PURE__ */ React.createElement("h1", { tabIndex: -1 }, empty ? T("还没有申请", "Nothing here yet") : yours.length ? T(`有 ${yours.length} 件事等你处理`, `${yours.length} ${yours.length === 1 ? "thing needs" : "things need"} you`) : T("现在没有要你处理的事", "Nothing needs you right now"))), empty && !desk.error && /* @__PURE__ */ React.createElement("div", { className: "empty-account" }, /* @__PURE__ */ React.createElement(Btn, { variant: "primary", onClick: () => go("addjob") }, T("添加职位", "Add job")), /* @__PURE__ */ React.createElement("a", { className: "btn", href: "?demo=1" }, T("看看示例", "Try the demo"))), /* @__PURE__ */ React.createElement("section", { className: "handoffs" }, /* @__PURE__ */ React.createElement("h2", { className: "sr-only" }, T("轮到你", "Your turn")), /* @__PURE__ */ React.createElement(DeskError, { desk, openSettings }), desk.loading ? /* @__PURE__ */ React.createElement(DeskSkeleton, null) : yours.length ? /* @__PURE__ */ React.createElement("ul", { className: "slip-list" }, yours.map((row) => {
-    const step = Ledger.openSteps(row.kit, row.record)[0], left = row.kit.deadline ? ApplyKits.days(row.kit.deadline, today) : null;
-    return /* @__PURE__ */ React.createElement("li", { key: row.id, className: `slip${leaving === row.id ? " leaving" : ""}`, "data-entry": "row", "data-handoff": row.kit.id }, /* @__PURE__ */ React.createElement("span", { className: "slip-flag" }, T("轮到你", "Your turn")), left != null && left >= 0 && /* @__PURE__ */ React.createElement("span", { className: "slip-due" }, /* @__PURE__ */ React.createElement("b", null, left), /* @__PURE__ */ React.createElement("span", null, left === 1 ? T("天后截止", "day left") : T("天后截止", "days left"))), /* @__PURE__ */ React.createElement("div", { className: "slip-text" }, /* @__PURE__ */ React.createElement("b", { className: "slip-step" }, /* @__PURE__ */ React.createElement("mark", { title: kitLabel(step.text) }, kitLabel(step.text))), /* @__PURE__ */ React.createElement("span", { className: "slip-meta", title: `${row.role} · ${row.company}` }, row.role, " · ", row.company, " · ", /* @__PURE__ */ React.createElement("span", { className: "nowrap" }, row.kit.deadline ? /* @__PURE__ */ React.createElement(React.Fragment, null, T("截止 ", "Closes "), ledgerDate(row.kit.deadline)) : T("截止日未注明", "Deadline not listed")))), /* @__PURE__ */ React.createElement("a", { className: "btn btn-primary", "data-handoff-open": row.kit.id, href: kitHref(row.kit, step.id), "aria-label": T(`打开这一步：${kitLabel(step.text)}`, `Open at this step: ${kitLabel(step.text)}`) }, T("打开", "Open"), /* @__PURE__ */ React.createElement(Icon, { name: "chevron", size: 14 })), /* @__PURE__ */ React.createElement("details", { className: "row-actions" }, /* @__PURE__ */ React.createElement("summary", { "aria-label": T("这份申请的更多操作", "More actions for this application") }, /* @__PURE__ */ React.createElement(Icon, { name: "dots" })), /* @__PURE__ */ React.createElement("div", null, row.kit.deadline && /* @__PURE__ */ React.createElement("p", null, T("截止 ", "Closes "), ledgerDate(row.kit.deadline)), /* @__PURE__ */ React.createElement("button", { disabled: desk.busy, onClick: () => done(row) }, T("完成", "Done")), /* @__PURE__ */ React.createElement("button", { onClick: () => hide(row) }, T("明天再办", "Not today")))));
-  })) : !desk.error && !empty && /* @__PURE__ */ React.createElement("p", { className: "quiet-line" }, T("没有待处理的步骤", "No steps waiting on you")))), /* @__PURE__ */ React.createElement(DeskArt, { waiting: yours.length > 0 })), /* @__PURE__ */ React.createElement("div", { className: "now-ledger" }, !!coming.length && /* @__PURE__ */ React.createElement("section", { className: "ledger-sheet" }, /* @__PURE__ */ React.createElement("div", { className: "section-line" }, /* @__PURE__ */ React.createElement("h2", null, T("近期投递", "Coming up"))), /* @__PURE__ */ React.createElement("ul", { className: "compact-list" }, coming.map(compact))), !!talking.length && /* @__PURE__ */ React.createElement("section", { className: "ledger-sheet" }, /* @__PURE__ */ React.createElement("div", { className: "section-line" }, /* @__PURE__ */ React.createElement("h2", null, T("沟通中", "Talking"))), /* @__PURE__ */ React.createElement("ul", { className: "compact-list" }, talking.map(compact))), (!!waiting.length || !!jobs.length) && /* @__PURE__ */ React.createElement("aside", { className: "ledger-sheet waiting-panel waiting-desktop" }, waitingSummary)), /* @__PURE__ */ React.createElement("details", { className: "activity-panel" }, /* @__PURE__ */ React.createElement("summary", null, T("投递动态", "Activity"), /* @__PURE__ */ React.createElement(Icon, { name: "down", size: 14 })), /* @__PURE__ */ React.createElement("aside", { className: "activity-content" }, /* @__PURE__ */ React.createElement("div", { className: "waiting-panel waiting-mobile" }, waitingSummary), /* @__PURE__ */ React.createElement("div", { className: "week-line" }, /* @__PURE__ */ React.createElement("h3", null, T("本周", "This week")), /* @__PURE__ */ React.createElement("p", null, T(`已投 ${sent.filter((r) => Ledger.inPeriod(r.sentAt, "week")).length} 份 · 备好 ${preparedThisWeek} 份材料`, `${sent.filter((r) => Ledger.inPeriod(r.sentAt, "week")).length} sent · ${preparedThisWeek} kits prepared`))), /* @__PURE__ */ React.createElement("div", { className: "saved-health" }, /* @__PURE__ */ React.createElement("h3", null, T("收藏清单", "Saved list")), /* @__PURE__ */ React.createElement("p", null, old.length ? T(`${old.length} 条收藏超过 30 天`, `${old.length} saved over 30 days ago`) : T("收藏都在 30 天以内", "All saved within 30 days")), !!old.length && /* @__PURE__ */ React.createElement("button", { className: "btn", onClick: () => {
-    prefillGhost(old);
-    go("ghost");
-  } }, T("检查收藏", "Check saved rows"), /* @__PURE__ */ React.createElement(Icon, { name: "chevron", size: 14 }))), /* @__PURE__ */ React.createElement(ShortcutsHelp, null))), undo && /* @__PURE__ */ React.createElement("div", { className: "desk-undo", role: "status" }, T("步骤已完成", "Step finished"), /* @__PURE__ */ React.createElement("button", { className: "btn", onClick: () => {
-    desk.update(undo.id, (r) => ({ ...r, handoffDone: { ...r.handoffDone, [undo.step]: null } }));
-    setUndo(null);
-  } }, T("撤销", "Undo"))));
-}
-function DeskArt({ waiting }) {
-  return /* @__PURE__ */ React.createElement("svg", { className: "desk-art", viewBox: "0 0 560 320", "aria-hidden": "true", focusable: "false" }, /* @__PURE__ */ React.createElement("defs", null, /* @__PURE__ */ React.createElement("filter", { id: "desk-shadow", x: "-20%", y: "-20%", width: "150%", height: "160%" }, /* @__PURE__ */ React.createElement("feDropShadow", { dx: "7", dy: "10", stdDeviation: "7", floodColor: "#03070d", floodOpacity: ".5" })), /* @__PURE__ */ React.createElement("filter", { id: "desk-shadow-sm", x: "-30%", y: "-30%", width: "170%", height: "180%" }, /* @__PURE__ */ React.createElement("feDropShadow", { dx: "3", dy: "4", stdDeviation: "2.5", floodColor: "#03070d", floodOpacity: ".45" })), /* @__PURE__ */ React.createElement("linearGradient", { id: "desk-tea", x1: "0", y1: "0", x2: "1", y2: "1" }, /* @__PURE__ */ React.createElement("stop", { offset: "0", stopColor: "#d9a04a" }), /* @__PURE__ */ React.createElement("stop", { offset: "1", stopColor: "#b97a26" })), /* @__PURE__ */ React.createElement("linearGradient", { id: "desk-pen", x1: "0", y1: "0", x2: "0", y2: "1" }, /* @__PURE__ */ React.createElement("stop", { offset: "0", stopColor: "#2f7d86" }), /* @__PURE__ */ React.createElement("stop", { offset: ".55", stopColor: "#1f5c63" }), /* @__PURE__ */ React.createElement("stop", { offset: "1", stopColor: "#174a50" }))), waiting ? /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("g", { filter: "url(#desk-shadow)", transform: "rotate(-5 250 165)" }, /* @__PURE__ */ React.createElement("rect", { className: "art-paper", x: "150", y: "28", width: "204", height: "268", rx: "3" }), /* @__PURE__ */ React.createElement("g", { className: "art-rule" }, /* @__PURE__ */ React.createElement("path", { d: "M176 64h112M176 86h152M176 104h152M176 122h140M176 140h152M176 158h96" }), /* @__PURE__ */ React.createElement("path", { d: "M176 196h152M176 214h152M176 232h118" })), /* @__PURE__ */ React.createElement("path", { className: "art-sign", d: "M176 268h108" }), /* @__PURE__ */ React.createElement("path", { className: "art-cross", d: "m180 252 8 8m0-8-8 8" }), /* @__PURE__ */ React.createElement("g", { filter: "url(#desk-shadow-sm)" }, /* @__PURE__ */ React.createElement("path", { className: "art-flag", d: "M300 250h78a3 3 0 0 1 3 3v14a3 3 0 0 1-3 3h-78l-10-10z" }))), /* @__PURE__ */ React.createElement("g", { filter: "url(#desk-shadow)", transform: "rotate(38 448 190)" }, /* @__PURE__ */ React.createElement("rect", { x: "372", y: "182", width: "150", height: "16", rx: "8", fill: "url(#desk-pen)" }), /* @__PURE__ */ React.createElement("rect", { className: "art-steel", x: "402", y: "181", width: "7", height: "18", rx: "1.5" }), /* @__PURE__ */ React.createElement("path", { className: "art-steel", d: "M372 183.5 348 190l24 6.500z" }), /* @__PURE__ */ React.createElement("path", { d: "M352 190h18", stroke: "#1b2a3a", strokeWidth: "1.2", fill: "none" })), /* @__PURE__ */ React.createElement("g", { filter: "url(#desk-shadow)", transform: "rotate(-24 452 262)" }, /* @__PURE__ */ React.createElement("rect", { x: "412", y: "254", width: "78", height: "17", rx: "8.500", fill: "url(#desk-pen)" }), /* @__PURE__ */ React.createElement("rect", { className: "art-steel", x: "474", y: "250", width: "3.500", height: "25", rx: "1.750" }))) : /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("g", { filter: "url(#desk-shadow)", transform: "rotate(-3 250 165)" }, /* @__PURE__ */ React.createElement("path", { className: "art-folder-back", d: "M146 40h74l12 14h126a4 4 0 0 1 4 4v230a4 4 0 0 1-4 4H146a4 4 0 0 1-4-4V44a4 4 0 0 1 4-4z" }), /* @__PURE__ */ React.createElement("rect", { className: "art-paper", x: "142", y: "62", width: "220", height: "230", rx: "4" }), /* @__PURE__ */ React.createElement("path", { className: "art-rule", d: "M170 100h92M170 118h56" })), /* @__PURE__ */ React.createElement("g", { filter: "url(#desk-shadow)", transform: "rotate(-3 392 170)" }, /* @__PURE__ */ React.createElement("rect", { x: "384", y: "78", width: "17", height: "186", rx: "8.500", fill: "url(#desk-pen)" }), /* @__PURE__ */ React.createElement("rect", { className: "art-steel", x: "383", y: "138", width: "19", height: "6", rx: "1.500" }), /* @__PURE__ */ React.createElement("rect", { className: "art-steel", x: "399", y: "86", width: "3.500", height: "44", rx: "1.750" })), /* @__PURE__ */ React.createElement("g", { filter: "url(#desk-shadow)" }, /* @__PURE__ */ React.createElement("circle", { className: "art-glass", cx: "478", cy: "232", r: "26" }), /* @__PURE__ */ React.createElement("circle", { className: "art-water", cx: "478", cy: "232", r: "19" }), /* @__PURE__ */ React.createElement("path", { className: "art-leaf", d: "M478 232c-4-22 4-40 20-52 4 20-2 40-20 52z" }), /* @__PURE__ */ React.createElement("path", { className: "art-leaf art-leaf-2", d: "M478 232c-18-8-30-22-32-42 18 4 30 18 32 42z" }), /* @__PURE__ */ React.createElement("path", { d: "M478 232c2-18 8-34 20-52M478 232c-8-16-18-30-32-42", stroke: "#2c5a44", strokeWidth: "1.2", fill: "none" }))), /* @__PURE__ */ React.createElement("g", { filter: "url(#desk-shadow)" }, /* @__PURE__ */ React.createElement("circle", { className: "art-saucer", cx: "66", cy: "84", r: "48" }), /* @__PURE__ */ React.createElement("rect", { className: "art-cup", x: "14", y: "38", width: "30", height: "15", rx: "7.500", transform: "rotate(42 29 45)" }), /* @__PURE__ */ React.createElement("circle", { className: "art-cup", cx: "66", cy: "84", r: "34" }), /* @__PURE__ */ React.createElement("circle", { cx: "66", cy: "84", r: "27.500", fill: "url(#desk-tea)" }), /* @__PURE__ */ React.createElement("path", { d: "M47 77a21 21 0 0 1 23-13", stroke: "#f2c97a", strokeWidth: "3", strokeLinecap: "round", fill: "none", opacity: ".7" })), /* @__PURE__ */ React.createElement("g", { className: "art-clip", filter: "url(#desk-shadow-sm)" }, /* @__PURE__ */ React.createElement("path", { d: "M70 196v34a9 9 0 0 0 18 0v-40a6 6 0 0 0-12 0v36", transform: "rotate(-28 79 214)" }), /* @__PURE__ */ React.createElement("path", { d: "M108 236v30a8 8 0 0 0 16 0v-36a5.500 5.500 0 0 0-11 0v32", transform: "rotate(34 116 252)" })));
-}
 let ghostAddedDates = false, ghostMissingLinks = 0;
 function prefillGhost(jobs) {
   ghostAddedDates = true;
@@ -1132,16 +1076,6 @@ function HeaderMenu({ label, children, className = "", onOpen }) {
     }
   } }, children));
 }
-function AgeStrip({ rows, onOpen }) {
-  const seen = /* @__PURE__ */ new Map(), quiet = rows.filter((r) => Ledger.age(r.sentAt) >= 21), undated = rows.filter((r) => Ledger.age(r.sentAt) == null);
-  const points = rows.filter((r) => Ledger.age(r.sentAt) != null).map((row) => {
-    const days = Ledger.age(row.sentAt), bucket = Math.min(21, days), index = seen.get(bucket) || 0;
-    seen.set(bucket, index + 1);
-    return { row, days, x: days >= 21 ? 286 + index % 5 * 12 : 8 + days * 12, line: days >= 21 ? Math.floor(index / 5) : index };
-  });
-  const lines = Math.max(1, ...points.map((p) => p.line + 1)), height = Math.max(72, (lines + 1) * 12);
-  return /* @__PURE__ */ React.createElement("button", { className: "age-strip-button", onClick: onOpen, "aria-label": T("查看已投递的申请", "View sent applications") }, /* @__PURE__ */ React.createElement("svg", { className: "age-strip", viewBox: `0 0 350 ${height}`, role: "img", "aria-label": T(`按投递日期排列的 ${points.length} 份申请`, `${points.length} applications arranged by send date`) }, /* @__PURE__ */ React.createElement("path", { d: `M8 ${height - 1}H266M278 8V${height - 1}H342`, fill: "none", stroke: "currentColor", opacity: ".3" }), points.map(({ row, days, x, line }) => /* @__PURE__ */ React.createElement("circle", { key: row.id, cx: x, cy: height - 12 - line * 12, r: "4", fill: "currentColor" }, /* @__PURE__ */ React.createElement("title", null, row.company, " · ", days, " ", T("天", "days"))))), /* @__PURE__ */ React.createElement("span", { className: "age-labels" }, /* @__PURE__ */ React.createElement("span", null, T("今天", "Today")), /* @__PURE__ */ React.createElement("span", null, T("21 天", "21 days")), /* @__PURE__ */ React.createElement("span", null, T("未回复", "No reply"), " ", quiet.length)), !!undated.length && /* @__PURE__ */ React.createElement("span", { className: "undated-sends" }, /* @__PURE__ */ React.createElement("span", null, T(`${undated.length} 份没有记录投递日期`, `${undated.length} ${undated.length === 1 ? "has" : "have"} no recorded send date`))));
-}
 function AboutTab({ go, openSettings }) {
   const code = (path) => `https://github.com/NickkkLian/Job-Tracker/blob/main/${path}`;
   const labels = [T("职位提醒", "Job alert"), T("筛选", "Triage"), T("投递材料包", "Apply kit"), T("轮到你", "Your turn"), T("已投递", "Sent"), T("回复或未回复", "Reply or no reply")];
@@ -1150,6 +1084,402 @@ function AboutTab({ go, openSettings }) {
     ghostAddedDates = false;
     go("ghost");
   } }, T("检查 20 条示例", "Check 20 samples"))), !DEMO && /* @__PURE__ */ React.createElement("section", null, /* @__PURE__ */ React.createElement("h2", null, T("CEC 工时按每周合计计算", "CEC hours use a combined weekly cap")), /* @__PURE__ */ React.createElement("p", null, T("两份每周各 25 小时的工作，合计每周计入 30 小时。加拿大的数据页保留每份工作的贡献和未计入的工时。", "Two jobs of 25 hours each count as 30 hours a week combined. Canada’s Insights keeps each job’s contribution and the hours above the cap."), " ", /* @__PURE__ */ React.createElement("a", { href: code("src/app.jsx") }, T("查看 cecHours", "Read cecHours")))), DEMO && /* @__PURE__ */ React.createElement("a", { className: "btn btn-primary", href: "?tab=now&connect=1" }, T("连接自己的数据", "Try with your own data")));
+}
+const bookViews = {};
+const readMap = (key) => {
+  try {
+    const v = JSON.parse(localStorage.getItem(key) || "{}");
+    return v && typeof v === "object" ? v : {};
+  } catch {
+    return {};
+  }
+};
+const writeMap = (key, value) => {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+  }
+};
+const isPhone = () => matchMedia("(max-width:760px)").matches;
+const shortDay = (value) => {
+  const d = Book.dayOf(value);
+  if (!d) return value ? String(value) : "";
+  const [, m, n] = d.split("-").map(Number);
+  return lang === "zh" ? `${m}月${n}日` : `${["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][m - 1]} ${n}`;
+};
+const weekdayName = (day) => {
+  const n = (/* @__PURE__ */ new Date(day + "T12:00:00Z")).getUTCDay();
+  return lang === "zh" ? ["周日", "周一", "周二", "周三", "周四", "周五", "周六"][n] : ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"][n];
+};
+const countOf = (n, zh, one, many) => T(`${n} ${zh}`, `${n} ${n === 1 ? one : many || one + "s"}`);
+const whereName = (w) => ({ sent: T("等回复", "Waiting"), quiet: T("未回复", "No reply"), talking: T("沟通中", "Talking"), offer: T("已获 Offer", "Offer"), working: T("在职", "Working"), closed: T("已结束", "Closed"), withdrawn: T("已撤回", "Withdrawn") })[w] || "";
+const needName = (n) => ({ account: T("要注册账号", "Needs an account"), signin: T("要登录", "Needs a sign-in"), consent: T("等你点头", "Your yes or no"), code: T("要验证码", "Needs a code"), check: T("要你核对", "Needs your check"), ready: T("可以发出", "Ready to send") })[n] || "";
+const askText = (a) => ({
+  account: T("在它的招聘页面注册账号。", "Make an account on its careers page."),
+  signin: T("登录一次。", "Sign in once."),
+  code: T("表单在等发给你的验证码。", "The form waits for a code sent to you."),
+  consent: T("看一下它的要求，决定要不要投。", "Read what it asks for and say yes or no."),
+  check: T("有一处要你核对。", "One thing needs your check.")
+})[a.kind] || "";
+const askButton = (kind) => ({ account: T("去注册", "Sign up"), signin: T("去登录", "Sign in"), consent: T("查看并决定", "Read and decide"), code: T("打开表单", "Open the form") })[kind] || T("查看", "Read");
+const jobLink = (job) => job.postingUrl || job.url || (ApplyKits.url(job.applyMethod) ? job.applyMethod : "");
+const teerNumber = (job) => cecShown() ? teerOf(job.noc) : "";
+const plainTier = (id) => id ? T(`第 ${id.slice(1)} 梯队`, `Tier ${id.slice(1)}`) : T("未分级", "No tier");
+function bookRows(jobs, region, desk) {
+  const kits = new Map(desk.kits.filter((k) => k.jobRef?.region === region).map((k) => [String(k.jobRef.id), k]));
+  const records = new Map(desk.progress.map((r) => [r.id, r]));
+  return jobs.map((job) => {
+    const kit = kits.get(String(job.id)), record = kit && records.get(kit.id) || {};
+    const state = Ledger.state(kit, record, job);
+    const group = Book.group(job, state);
+    const stamp = record.appliedAt || job.appliedAt || "";
+    return { job, kit, record, state, group, where: group === "sent" ? Book.where(state, record.outcome) : "", stamp, day: group === "sent" ? Book.dayOf(stamp) : "" };
+  });
+}
+function waitingItems(rows, jobs, region, desk, today) {
+  const entries = Ledger.entries(jobs, desk.kits, desk.progress, region);
+  const answers = entries.filter((r) => ["talking", "offer"].includes(r.state)).map((r) => ({ key: `answer:${r.id}:${r.state}`, type: "answer", row: r }));
+  const yours = entries.filter((r) => r.state === "yours").map((r) => ({ key: r.kit.id, type: "kit", row: r, step: Ledger.openSteps(r.kit, r.record)[0], by: Book.dayOf(r.kit.deadline) })).sort((a, b) => (a.by || "9").localeCompare(b.by || "9"));
+  const asks = Book.asks(rows.filter((r) => r.group === "wait").map((r) => r.job)).map((a) => ({ key: `ask:${a.id}`, type: "ask", ask: a, by: a.by }));
+  const left = (day) => day ? Book.daysBetween(today, day) : null;
+  const soon = asks.filter((a) => a.ask.kind === "code" || a.by && left(a.by) >= 0 && left(a.by) <= Ledger.READY_WINDOW_DAYS);
+  const later = asks.filter((a) => !soon.includes(a));
+  return { entries, answers, yours, asks, soon, later, left };
+}
+function TodayTab({ region, jobs, setJobs, desk, onOpen, go, resumeDb, formatting, initialStatus, focusJobId, onFocused, forYou, openSettings }) {
+  const view = bookViews[region] || (bookViews[region] = { scope: "", sort: "day", search: "", tier: "all", state: "", teer: "", open: {} });
+  const [, redraw] = useState(0);
+  const set = (patch) => {
+    Object.assign(view, patch);
+    redraw((n) => n + 1);
+  };
+  const [showBatch, setShowBatch] = useState(false), [folds, setFolds] = useState(() => tierFolds(region)), [focusId, setFocusId] = useState(focusJobId || null), [announcement, setAnnouncement] = useState("");
+  const [snoozed, setSnoozed] = useState(() => readMap("jobapp:snoozed")), [doneMap, setDone] = useState(() => readMap("jobapp:done-for-you"));
+  const [undo, setUndo] = useState(null), [leaving, setLeaving] = useState("");
+  const today = localISO(/* @__PURE__ */ new Date());
+  const rows = bookRows(jobs, region, desk);
+  const byGroup = { sent: rows.filter((r) => r.group === "sent"), wait: rows.filter((r) => r.group === "wait"), hold: rows.filter((r) => r.group === "hold"), saved: rows.filter((r) => r.group === "saved") };
+  const scope = view.scope || ["sent", "wait", "saved", "hold"].find((k) => byGroup[k].length) || "sent";
+  const items = waitingItems(rows, jobs, region, desk, today);
+  const hidden = (item) => snoozed[item.key] > Date.now() || doneMap[item.key];
+  const foldTier = (tier, open) => setFolds((old) => {
+    const next2 = { ...old, [tier]: open };
+    writeMap(`jobapp:tier-folds:${region}`, next2);
+    return next2;
+  });
+  const reveal = (row2) => {
+    view.scope = row2.group;
+    view.state = "";
+    if (row2.group === "saved") foldTier(tierKey(row2.job), true);
+    view.reveal = row2.job.id;
+  };
+  useEffect(() => {
+    if (!initialStatus) return;
+    if (initialStatus === "working") set({ scope: "sent", state: "working" });
+    else set({ scope: initialStatus === "interested" ? "saved" : "sent", state: "" });
+  }, [initialStatus]);
+  useEffect(() => {
+    if (!focusJobId) return;
+    const row2 = rows.find((r) => r.job.id === focusJobId);
+    if (!row2) return;
+    reveal(row2);
+    setFocusId(focusJobId);
+    redraw((n) => n + 1);
+  }, [focusJobId, jobs]);
+  useEffect(() => {
+    if (!focusId) return;
+    const b = document.querySelector(`[data-job="${CSS.escape(String(focusId))}"] .job-open`);
+    if (b?.checkVisibility()) {
+      b.focus();
+      setFocusId(null);
+      onFocused?.();
+    }
+  });
+  useEffect(() => {
+    if (!undo) return;
+    const t = setTimeout(() => setUndo(null), 6e3);
+    return () => clearTimeout(t);
+  }, [undo]);
+  useListMovement("[data-handoff]", items.yours.filter((i) => !hidden(i)).map((i) => i.key).join(","));
+  const updateStatus = async (id, status) => HubSettingsRuntime.track(async () => {
+    const job = jobs.find((j) => j.id === id);
+    if (!job) return;
+    const updated = jobs.map((j) => j.id === id ? { ...j, ...Ledger.jobStatusPatch(j, status) } : j);
+    const next2 = updated.find((j) => j.id === id), kit = desk.kits.find((k) => k.jobRef?.region === region && String(k.jobRef.id) === String(id));
+    reveal({ job: next2, group: Book.group(next2, Ledger.state(null, {}, next2)) });
+    if (kit) {
+      const ok = await desk.update(kit.id, (r) => Ledger.progressForStatus(r, status), { jobStatus: status });
+      if (!ok) return;
+    } else {
+      setJobs(updated);
+      await saveJson(`${region}:jobs`, updated);
+    }
+    setFocusId(id);
+    setAnnouncement(T(`${job.role}：${statusLabel(status)}`, `${job.role}: ${statusLabel(status)}`));
+  });
+  const finish = async (item) => {
+    if (leaving || desk.busy) return;
+    if (item.type !== "kit") {
+      const next2 = { ...doneMap, [item.key]: (/* @__PURE__ */ new Date()).toISOString() };
+      setDone(next2);
+      writeMap("jobapp:done-for-you", next2);
+      setUndo({ key: item.key });
+      return;
+    }
+    if (!item.step) return;
+    setLeaving(item.key);
+    await new Promise((resolve) => setTimeout(resolve, matchMedia("(prefers-reduced-motion:reduce)").matches ? 60 : 180));
+    const ok = await desk.update(item.row.kit.id, (r) => ({ ...r, handoffDone: { ...r.handoffDone, [item.step.id]: (/* @__PURE__ */ new Date()).toISOString() } }));
+    setLeaving("");
+    if (ok) setUndo({ kit: item.row.kit.id, step: item.step.id });
+  };
+  const later = (item) => {
+    const t = /* @__PURE__ */ new Date();
+    t.setHours(24, 0, 0, 0);
+    const next2 = { ...snoozed, [item.key]: t.getTime() };
+    setSnoozed(next2);
+    writeMap("jobapp:snoozed", next2);
+  };
+  const takeBack = () => {
+    if (undo.kit) desk.update(undo.kit, (r) => ({ ...r, handoffDone: { ...r.handoffDone, [undo.step]: null } }));
+    else {
+      const next2 = { ...doneMap };
+      delete next2[undo.key];
+      setDone(next2);
+      writeMap("jobapp:done-for-you", next2);
+    }
+    setUndo(null);
+  };
+  const openEntry = (row2) => {
+    if (row2.kit) location.hash = kitHref(row2.kit, Ledger.openSteps(row2.kit, row2.record)[0]?.id);
+    else onOpen(row2.job.id);
+  };
+  const answers = items.answers.filter((i) => !hidden(i)), yours = items.yours.filter((i) => !hidden(i)), soon = items.soon.filter((i) => !hidden(i));
+  const cards = [...answers, ...soon.filter((i) => i.ask.kind === "code"), ...yours, ...soon.filter((i) => i.ask.kind !== "code")];
+  const total = items.answers.filter((i) => !doneMap[i.key]).length + items.yours.length + items.asks.filter((i) => !doneMap[i.key]).length;
+  const keys = (e) => {
+    if (!Appearance.shortcutsOn() || e.metaKey || e.ctrlKey || e.altKey || e.target.closest('input,textarea,select,[contenteditable="true"]') || document.querySelector("dialog[open]")) return;
+    if (e.key === "/") {
+      const q = document.getElementById("trk-search");
+      if (q) {
+        e.preventDefault();
+        q.focus();
+      }
+      return;
+    }
+    const buttons = [...document.querySelectorAll("[data-card-open]")], index = buttons.indexOf(document.activeElement), item = index >= 0 && cards.find((c) => c.key === buttons[index].dataset.cardOpen);
+    if (["j", "k"].includes(e.key.toLowerCase()) && buttons.length) {
+      e.preventDefault();
+      buttons[(index + (e.key.toLowerCase() === "j" ? 1 : -1) + buttons.length) % buttons.length].focus();
+    }
+    if (e.key === "d" && item) {
+      e.preventDefault();
+      finish(item);
+    }
+    if (e.key === "h" && item) {
+      e.preventDefault();
+      later(item);
+    }
+    if (e.key === "?") {
+      e.preventDefault();
+      const d = document.querySelector(".keyboard-help");
+      if (d) d.open = !d.open;
+    }
+  };
+  useEffect(() => {
+    document.addEventListener("keydown", keys);
+    return () => document.removeEventListener("keydown", keys);
+  });
+  const closes = (day) => {
+    const n = items.left(day);
+    return n < 0 ? T(`${shortDay(day)} 已截止`, `Closed ${shortDay(day)}`) : n === 0 ? T(`今天截止`, "Closes today") : T(`${shortDay(day)} 截止，还有 ${n} 天`, `Closes ${shortDay(day)}, ${n} ${n === 1 ? "day" : "days"} left`);
+  };
+  const card = (item) => {
+    const acts = (button) => /* @__PURE__ */ React.createElement("div", { className: "acts" }, button, /* @__PURE__ */ React.createElement("button", { type: "button", className: "btn ghost", disabled: item.type === "kit" && desk.busy, onClick: () => finish(item) }, T("完成", "Done")), /* @__PURE__ */ React.createElement("button", { type: "button", className: "btn ghost", onClick: () => later(item) }, T("明天再办", "Not today")));
+    if (item.type === "answer") {
+      const row2 = item.row, note = String(row2.record?.outcomeNote || row2.job?.notes || "").split(/\n/)[0];
+      return /* @__PURE__ */ React.createElement("article", { className: "now-card", key: item.key }, /* @__PURE__ */ React.createElement("p", { className: "kind" }, stateName(row2.state)), /* @__PURE__ */ React.createElement("h2", null, row2.company), /* @__PURE__ */ React.createElement("p", { className: "role" }, row2.role), note && /* @__PURE__ */ React.createElement("p", { className: "more" }, note), acts(/* @__PURE__ */ React.createElement("button", { type: "button", className: "btn first", "data-card-open": item.key, onClick: () => openEntry(row2) }, T("打开并回复", "Open and answer"))));
+    }
+    if (item.type === "kit") {
+      const { row: row2, step } = item, text = kitLabel(step.text);
+      return /* @__PURE__ */ React.createElement("article", { className: `now-card${leaving === item.key ? " leaving" : ""}`, key: item.key, "data-handoff": row2.kit.id }, /* @__PURE__ */ React.createElement("p", { className: "kind" }, item.by ? closes(item.by) : T("轮到你", "Your turn")), /* @__PURE__ */ React.createElement("h2", null, row2.company), /* @__PURE__ */ React.createElement("p", { className: "role" }, row2.role), /* @__PURE__ */ React.createElement("p", { className: "more" }, text), acts(/* @__PURE__ */ React.createElement("a", { className: "btn first", "data-handoff-open": row2.kit.id, "data-card-open": item.key, href: kitHref(row2.kit, step.id), "aria-label": T(`打开这一步：${text}`, `Open at this step: ${text}`) }, T("打开", "Open"))));
+    }
+    const a = item.ask, job = a.jobs[0], link = ["account", "signin", "code"].includes(a.kind) && ApplyKits.url(jobLink(job));
+    return /* @__PURE__ */ React.createElement("article", { className: "now-card", key: item.key }, /* @__PURE__ */ React.createElement("p", { className: "kind" }, a.by ? closes(a.by) : needName(a.kind)), /* @__PURE__ */ React.createElement("h2", null, a.company), /* @__PURE__ */ React.createElement("p", { className: "role" }, a.jobs.length > 1 ? T(`${a.jobs.length} 个职位，一个账号`, `${a.jobs.length} jobs, one account`) : job.role), /* @__PURE__ */ React.createElement("p", { className: "more" }, askText(a)), acts(link ? /* @__PURE__ */ React.createElement("a", { className: "btn first", "data-card-open": item.key, href: link, target: "_blank", rel: "noreferrer" }, askButton(a.kind), /* @__PURE__ */ React.createElement(Icon, { name: "open", size: 14 })) : /* @__PURE__ */ React.createElement("button", { type: "button", className: "btn first", "data-card-open": item.key, onClick: () => onOpen(job.id) }, askButton(a.kind))));
+  };
+  const next = [
+    ...cards.slice(3).map((i) => ({ key: i.key, day: i.by, company: i.ask?.company || i.row.company, open: () => i.ask ? onOpen(i.ask.jobs[0].id) : openEntry(i.row) })),
+    ...items.later.filter((i) => !hidden(i) && i.by && items.left(i.by) >= 0).map((i) => ({ key: i.key, day: i.by, company: i.ask.company, n: i.ask.jobs.length, open: () => onOpen(i.ask.jobs[0].id) })),
+    ...items.entries.filter((r) => r.state === "ready" && !(r.job && Book.need(r.job) && r.job.prepared && !r.job.hold) && !r.job?.hold).map((r) => ({ key: r.id, day: Book.dayOf(r.kit?.deadline || r.job?.applicationDeadline || r.kit?.applyDate), company: r.company, open: () => openEntry(r) })).filter((x) => x.day && items.left(x.day) >= 0)
+  ].sort((a, b) => (a.day || "9").localeCompare(b.day || "9")).slice(0, cards.length > 3 ? 3 : 5);
+  const sheet = /* @__PURE__ */ React.createElement("section", { className: "sheet", "aria-label": T("等你的事", "For you") }, /* @__PURE__ */ React.createElement("h1", { tabIndex: -1 }, !jobs.length && !desk.kits.length ? T("还没有申请", "Nothing here yet") : cards.length ? T(`现在有 ${cards.length} 件事等你`, `${cards.length} ${cards.length === 1 ? "needs" : "need"} you now`) : T("今天没有要你做的事", "Nothing needs you today")), /* @__PURE__ */ React.createElement(DeskError, { desk, openSettings }), !jobs.length && !desk.kits.length && /* @__PURE__ */ React.createElement("div", { className: "empty-account" }, /* @__PURE__ */ React.createElement("button", { type: "button", className: "btn first", onClick: () => go("addjob") }, T("添加职位", "Add job")), !DEMO && /* @__PURE__ */ React.createElement("a", { className: "btn ghost", href: "?demo=1" }, T("看看示例", "Try the demo"))), desk.loading ? /* @__PURE__ */ React.createElement(DeskSkeleton, null) : cards.slice(0, 3).map(card), !!next.length && /* @__PURE__ */ React.createElement("div", { className: "nextup" }, /* @__PURE__ */ React.createElement("h3", null, T("接下来截止", "Next to close")), next.map((x) => /* @__PURE__ */ React.createElement("button", { type: "button", className: "nx", key: x.key, onClick: x.open }, /* @__PURE__ */ React.createElement("span", null, shortDay(x.day)), /* @__PURE__ */ React.createElement("b", null, x.company, x.n > 1 && /* @__PURE__ */ React.createElement("small", null, " ", countOf(x.n, "个职位", "job"))), /* @__PURE__ */ React.createElement(Icon, { name: "chevron", size: 14 })))), total ? /* @__PURE__ */ React.createElement("a", { className: "allfor", href: "#foryou" }, T(`全部 ${total} 件等你的事`, `All ${total} that wait for you`), /* @__PURE__ */ React.createElement(Icon, { name: "chevron", size: 14 })) : /* @__PURE__ */ React.createElement("p", { className: "quiet-ok" }, T("有新回复或快截止的职位时，会出现在这里。", "New answers and closing dates show up here.")), /* @__PURE__ */ React.createElement(ShortcutsHelp, null));
+  const toast = undo && /* @__PURE__ */ React.createElement("div", { className: "desk-undo", role: "status" }, undo.kit ? T("步骤已完成", "Step finished") : T("已收起", "Hidden on this device"), /* @__PURE__ */ React.createElement("button", { type: "button", className: "btn", onClick: takeBack }, T("撤销", "Undo")));
+  if (forYou) {
+    const groups = [
+      [T("对方有回应", "They answered"), items.answers],
+      [T("轮到你的步骤", "Your turn"), items.yours],
+      [T("有截止日", "With a closing date"), items.asks.filter((i) => i.by)],
+      [T("没有截止日", "No closing date"), items.asks.filter((i) => !i.by)]
+    ].filter((g) => g[1].length);
+    const line = (item) => {
+      const done = !!doneMap[item.key], a = item.ask, company = a ? a.company : item.row.company;
+      const list = a ? a.jobs.map((j) => /* @__PURE__ */ React.createElement("button", { type: "button", key: j.id, className: "fy-job", onClick: () => onOpen(j.id) }, j.role)) : /* @__PURE__ */ React.createElement("button", { type: "button", className: "fy-job", onClick: () => openEntry(item.row) }, item.row.role);
+      const what = a ? askText(a) : item.type === "kit" ? kitLabel(item.step.text) : stateName(item.row.state);
+      return /* @__PURE__ */ React.createElement("li", { className: `fy${done ? " done" : ""}`, key: item.key }, /* @__PURE__ */ React.createElement("button", { type: "button", className: "tick", disabled: desk.busy, "aria-pressed": done, "aria-label": T(`完成：${company}`, `Done: ${company}`), onClick: () => {
+        if (done) {
+          const n = { ...doneMap };
+          delete n[item.key];
+          setDone(n);
+          writeMap("jobapp:done-for-you", n);
+        } else finish(item);
+      } }, /* @__PURE__ */ React.createElement(Icon, { name: "check", size: 14 })), /* @__PURE__ */ React.createElement("span", { className: "d" }, item.by ? shortDay(item.by) : ""), /* @__PURE__ */ React.createElement("div", { className: "fy-jobs" }, /* @__PURE__ */ React.createElement("b", null, company), list), /* @__PURE__ */ React.createElement("p", { className: "what" }, what), /* @__PURE__ */ React.createElement("button", { type: "button", className: "btn", onClick: () => a ? onOpen(a.jobs[0].id) : openEntry(item.row) }, T("查看", "Read")));
+    };
+    return /* @__PURE__ */ React.createElement("div", { className: "for-you" }, /* @__PURE__ */ React.createElement("a", { className: "back-link", href: "#", onClick: (e) => {
+      e.preventDefault();
+      go("now");
+    } }, /* @__PURE__ */ React.createElement("svg", { viewBox: "0 0 24 24", "aria-hidden": "true" }, /* @__PURE__ */ React.createElement("path", { d: "m15 6-6 6 6 6" })), T("今天", "Today")), /* @__PURE__ */ React.createElement("h1", { tabIndex: -1 }, T(`${total} 件等你`, `${total} ${total === 1 ? "waits" : "wait"} for you`)), /* @__PURE__ */ React.createElement(DeskError, { desk }), groups.map(([title, list]) => /* @__PURE__ */ React.createElement("section", { key: title, className: "fy-group" }, /* @__PURE__ */ React.createElement("div", { className: "gh" }, /* @__PURE__ */ React.createElement("h2", null, title), /* @__PURE__ */ React.createElement("span", { className: "n" }, list.length)), /* @__PURE__ */ React.createElement("ul", null, list.map(line)))), toast);
+  }
+  const query = view.search.trim().toLowerCase();
+  const passes = (r) => (!query || `${r.job.company} ${r.job.role} ${r.job.location}`.toLowerCase().includes(query)) && (view.tier === "all" || tierKey(r.job) === view.tier) && (!view.state || r.where === view.state) && (!view.teer || teerNumber(r.job) === view.teer);
+  const hits = (query ? rows : byGroup[scope]).filter(passes);
+  const filtered = !!(query || view.tier !== "all" || view.state || view.teer);
+  const name = (r) => String(r.job.company || "").replace(/^the /i, "");
+  const byName = (a, b) => name(a).localeCompare(name(b));
+  const scopes = [["sent", T("已投递", "Sent")], ["wait", T("待投", "Not sent yet")], ["hold", T("暂缓", "Held back")], ["saved", T("已收藏", "Saved")]];
+  const row = (r) => {
+    const job = r.job, role = job.role || T("（无职位名）", "(no title)"), company = job.company || T("（无公司）", "(no company)"), teer = teerNumber(job);
+    const when = r.group === "sent" ? view.sort === "day" && !query && r.day && Book.daysBetween(r.day, today) < 14 ? Book.timeOf(r.stamp) : shortDay(r.day) : shortDay(job.applicationDeadline);
+    const stand = r.group === "sent" ? whereName(r.where) : r.group === "wait" ? needName(Book.need(job)) || T("材料已备", "Papers ready") : r.group === "hold" ? String(job.hold) : job.applicationDeadline ? T("有截止日", "Has a closing date") : job.dateAdded ? T(`收藏于 ${shortDay(job.dateAdded)}`, `Saved ${shortDay(job.dateAdded)}`) : "";
+    return /* @__PURE__ */ React.createElement("li", { key: job.id, className: "job application-row", "data-status": job.status, "data-job": job.id, "data-entry": "row" }, /* @__PURE__ */ React.createElement("button", { type: "button", className: "job-open", title: `${company} · ${role}`, onClick: () => onOpen(job.id) }, /* @__PURE__ */ React.createElement("span", { className: "when" }, when), /* @__PURE__ */ React.createElement("b", { className: "job-sub" }, company), /* @__PURE__ */ React.createElement("span", { className: "role" }, role, teer && /* @__PURE__ */ React.createElement("i", { className: "cl", title: `TEER ${teer}` }, teer)), /* @__PURE__ */ React.createElement("span", { className: `stand${["talking", "offer"].includes(r.where) ? " hot" : ""}` }, stand)), /* @__PURE__ */ React.createElement("details", { className: "job-move", onKeyDown: (e) => {
+      const d = e.currentTarget, buttons = [...d.querySelectorAll("[data-move-status]")];
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        d.open = false;
+        d.querySelector("summary").focus();
+      }
+      if (["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key)) {
+        e.preventDefault();
+        d.open = true;
+        const i = buttons.indexOf(document.activeElement);
+        buttons[e.key === "Home" ? 0 : e.key === "End" ? buttons.length - 1 : (i + (e.key === "ArrowDown" ? 1 : -1) + buttons.length) % buttons.length]?.focus();
+      }
+    }, onBlur: (e) => {
+      if (!e.currentTarget.contains(e.relatedTarget)) e.currentTarget.open = false;
+    } }, /* @__PURE__ */ React.createElement("summary", { "aria-label": T(`移动「${role}」到…`, `Move ${role} to…`) }, /* @__PURE__ */ React.createElement(Icon, { name: "dots" })), /* @__PURE__ */ React.createElement("div", { className: "move-options", role: "group", "aria-label": T("移至状态", "Move to status") }, STATUSES.filter((st) => st.id !== job.status).map((st) => /* @__PURE__ */ React.createElement("button", { type: "button", key: st.id, "data-move-status": st.id, onClick: (e) => {
+      e.currentTarget.closest("details").open = false;
+      updateStatus(job.id, st.id);
+    } }, stName(st))))));
+  };
+  const names = (list) => {
+    const u = [...new Set(list.map((r) => r.job.company))];
+    return u.slice(0, 6).join(", ") + (u.length > 6 ? T(` 等 ${u.length} 家`, ` and ${u.length - 6} more`) : "");
+  };
+  const section = (key, title, meta, list, open) => /* @__PURE__ */ React.createElement("section", { className: "grp", key, "data-group": key }, /* @__PURE__ */ React.createElement("button", { type: "button", className: "gh", "aria-expanded": open, onClick: () => set({ open: { ...view.open, [key]: !open } }) }, /* @__PURE__ */ React.createElement("h2", null, title), /* @__PURE__ */ React.createElement("span", { className: "n" }, meta), /* @__PURE__ */ React.createElement(Icon, { name: open ? "down" : "chevron", size: 14 })), open ? /* @__PURE__ */ React.createElement("ul", { className: "rows-list" }, list.map(row)) : /* @__PURE__ */ React.createElement("p", { className: "names" }, names(list)));
+  const group = (map, key, r) => {
+    if (!map.has(key)) map.set(key, []);
+    map.get(key).push(r);
+  };
+  const jobsCount = (list) => countOf(list.length, "个职位", "job");
+  const body = () => {
+    if (!hits.length) return /* @__PURE__ */ React.createElement("div", { className: "empty" }, /* @__PURE__ */ React.createElement("h2", null, !jobs.length ? T(`${rName(REGION_BY[region])}还没有申请`, `No applications in ${rName(REGION_BY[region])} yet`) : filtered ? T("没有符合这些筛选条件的申请", "No applications match these filters") : T("这一组还是空的", "Nothing in this group")), filtered ? /* @__PURE__ */ React.createElement("button", { type: "button", className: "btn", onClick: clear }, T("清除筛选", "Clear filters")) : !jobs.length && /* @__PURE__ */ React.createElement("button", { type: "button", className: "btn", onClick: () => go("addjob") }, T("添加职位", "Add job")));
+    if (query) return scopes.map(([k, label]) => {
+      const list = hits.filter((r) => r.group === k).sort(byName);
+      return list.length ? section("q" + k, label, String(list.length), list, view.open["q" + k] ?? true) : null;
+    });
+    const map = /* @__PURE__ */ new Map();
+    if (view.sort === "az") {
+      [...hits].sort(byName).forEach((r) => {
+        const c = name(r)[0] || "#";
+        group(map, /[a-z]/i.test(c) ? c.toUpperCase() : "#", r);
+      });
+      return [...map].map(([k, list]) => section("az" + k, k, jobsCount(list), list, view.open["az" + k] ?? true));
+    }
+    if (scope === "sent") {
+      [...hits].sort((a, b) => String(b.stamp).localeCompare(String(a.stamp))).forEach((r) => group(map, !r.day ? "none" : Book.daysBetween(r.day, today) < 14 ? r.day : "w" + Book.weekOf(r.day), r));
+      const up = (r) => ["talking", "offer", "working"].includes(r.where) ? 0 : 1;
+      let seen = 0;
+      return [...map].map(([k, list]) => {
+        list.sort((a, b) => up(a) - up(b));
+        const open = view.open[k] ?? (filtered || list.some((r) => r.job.id === view.reveal) || seen < (isPhone() ? 80 : 200));
+        seen += list.length;
+        const waiting = list.filter((r) => r.where === "sent").length;
+        const facts = ["talking", "offer", "working", "quiet", "closed", "withdrawn"].map((w) => {
+          const n = list.filter((r) => r.where === w).length;
+          return n ? T(`${n} ${whereName(w)}`, `${n} ${whereName(w).toLowerCase()}`) : "";
+        }).filter(Boolean);
+        const meta = waiting === list.length ? T(`投了 ${list.length} 份，都在等回复`, `${list.length} sent, all waiting`) : [T(`投了 ${list.length} 份`, `${list.length} sent`), waiting ? T(`${waiting} 份等回复`, `${waiting} waiting`) : "", ...facts].filter(Boolean).join(T("，", ", "));
+        const day = k[0] === "w" ? k.slice(1) : k, ago = k === "none" ? null : Book.daysBetween(day, today);
+        const title = k === "none" ? T("没有记录日期", "No date recorded") : k[0] === "w" ? T(`${shortDay(day)}那一周`, `Week of ${shortDay(day)}`) : ago === 0 ? T(`今天，${shortDay(day)}`, `Today, ${shortDay(day)}`) : ago === 1 ? T(`昨天，${shortDay(day)}`, `Yesterday, ${shortDay(day)}`) : T(`${weekdayName(day)}，${shortDay(day)}`, `${weekdayName(day)}, ${shortDay(day)}`);
+        return section(k, title, meta, list, open);
+      });
+    }
+    if (scope === "wait") {
+      const dated = hits.filter((r) => r.job.applicationDeadline).sort((a, b) => String(a.job.applicationDeadline).localeCompare(String(b.job.applicationDeadline)));
+      const open = hits.filter((r) => !r.job.applicationDeadline).sort(byName);
+      return [dated.length ? section("dated", T("有截止日", "With a closing date"), jobsCount(dated), dated, view.open.dated ?? true) : null, open.length ? section("undated", T("没有截止日", "No closing date"), jobsCount(open), open, view.open.undated ?? true) : null];
+    }
+    if (scope === "hold") {
+      const list = [...hits].sort(byName);
+      return section("held", T("暂缓", "Held back"), jobsCount(list), list, view.open.held ?? true);
+    }
+    return [...TIERS.map((t) => t.id), ""].map((id) => {
+      const list = hits.filter((r) => tierKey(r.job) === id).sort(byName);
+      if (!list.length) return null;
+      const open = filtered || (folds[id] ?? (id === "T1" || id === ""));
+      return /* @__PURE__ */ React.createElement("details", { className: "pipeline-tier grp", key: id, "data-tier": id || "none", open }, /* @__PURE__ */ React.createElement("summary", { className: "gh", onClick: (e) => {
+        e.preventDefault();
+        foldTier(id, !open);
+      } }, /* @__PURE__ */ React.createElement("h2", null, plainTier(id)), /* @__PURE__ */ React.createElement("span", { className: "n" }, jobsCount(list)), /* @__PURE__ */ React.createElement(Icon, { name: open ? "down" : "chevron", size: 14 }), !open && /* @__PURE__ */ React.createElement("span", { className: "names" }, names(list))), /* @__PURE__ */ React.createElement("ul", { className: "rows-list" }, list.map(row)));
+    });
+  };
+  const clear = () => set({ search: "", tier: "all", state: "", teer: "" });
+  const perDay = {};
+  byGroup.sent.forEach((r) => {
+    if (r.day) perDay[r.day] = (perDay[r.day] || 0) + 1;
+  });
+  if (Object.keys(perDay).length && !perDay[today]) perDay[today] = 0;
+  const days = Object.keys(perDay).sort().slice(-24), most = Math.max(1, ...days.map((d) => perDay[d]));
+  const jump = (day) => {
+    const key = Book.daysBetween(day, today) < 14 ? day : "w" + Book.weekOf(day);
+    set({ open: { ...view.open, [key]: true }, state: "", sort: "day", search: "" });
+    requestAnimationFrame(() => document.querySelector(`[data-group="${key}"]`)?.scrollIntoView({ block: "start", behavior: "smooth" }));
+  };
+  const counts = {};
+  byGroup.sent.forEach((r) => {
+    counts[r.where] = (counts[r.where] || 0) + 1;
+  });
+  const teers = [...new Set(jobs.map(teerNumber).filter(Boolean))].sort();
+  const chips = [view.state && ["state", whereName(view.state), ""], view.tier !== "all" && ["tier", plainTier(view.tier), "all"], view.teer && ["teer", `TEER ${view.teer}`, ""]].filter(Boolean);
+  return /* @__PURE__ */ React.createElement("div", { className: `today tracker-view${forYou ? " for" : ""}` }, showBatch && /* @__PURE__ */ React.createElement(BatchTailorModal, { region, jobs, setJobs, resumeDb, formatting, onClose: () => setShowBatch(false) }), sheet, /* @__PURE__ */ React.createElement("section", { className: "records", "aria-label": T("全部申请", "All applications") }, /* @__PURE__ */ React.createElement("div", { className: "scopes", role: "group" }, scopes.map(([k, label]) => /* @__PURE__ */ React.createElement("button", { type: "button", key: k, "data-scope": k, "aria-pressed": scope === k, onClick: () => set({ scope: k, state: "", open: {} }) }, label, /* @__PURE__ */ React.createElement("span", null, byGroup[k].length))), /* @__PURE__ */ React.createElement("button", { type: "button", className: "btn add", onClick: () => go("addjob") }, /* @__PURE__ */ React.createElement(Icon, { name: "plus", size: 14 }), T("添加职位", "Add job"))), scope === "sent" && days.length > 1 && /* @__PURE__ */ React.createElement("div", { className: "days", role: "group", ref: showLatest, "aria-label": T("每天投出", "Sent per day") }, days.map((d, i) => {
+    const first = i === 0 || d.slice(5, 7) !== days[i - 1].slice(5, 7), age = Book.daysBetween(d, today);
+    return /* @__PURE__ */ React.createElement("button", { type: "button", key: d, className: `${age < 21 ? "new" : ""}${first ? " mon" : ""}`, onClick: () => jump(d), "aria-label": T(`${shortDay(d)}：投了 ${perDay[d]} 份`, `${shortDay(d)}: ${perDay[d]} sent`) }, perDay[d], /* @__PURE__ */ React.createElement("i", { style: { height: `${Math.max(0.125, perDay[d] / most * 2.75)}rem` } }), /* @__PURE__ */ React.createElement("u", null, age === 0 ? T("今天", "Today") : first ? shortDay(d) : Number(d.slice(8))));
+  })), /* @__PURE__ */ React.createElement("div", { className: "toolbar" }, /* @__PURE__ */ React.createElement("label", { className: "field", htmlFor: "trk-search" }, /* @__PURE__ */ React.createElement(Icon, { name: "search", size: 16 }), /* @__PURE__ */ React.createElement("span", { className: "sr-only" }, T("搜索申请", "Search applications")), /* @__PURE__ */ React.createElement("input", { id: "trk-search", type: "search", autoComplete: "off", placeholder: T("雇主或职位", "Employer or title"), value: view.search, onChange: (e) => set({ search: e.target.value }) })), /* @__PURE__ */ React.createElement("span", { className: "seg", role: "group", "aria-label": T("排列方式", "Order") }, /* @__PURE__ */ React.createElement("button", { type: "button", "aria-pressed": view.sort === "day", onClick: () => set({ sort: "day" }) }, scope === "sent" ? T("按日期", "By day") : T("分组", "Grouped")), /* @__PURE__ */ React.createElement("button", { type: "button", "aria-pressed": view.sort === "az", onClick: () => set({ sort: "az" }) }, "A–Z")), /* @__PURE__ */ React.createElement("details", { className: "filter-tools" }, /* @__PURE__ */ React.createElement("summary", null, /* @__PURE__ */ React.createElement(Icon, { name: "filter", size: 16 }), /* @__PURE__ */ React.createElement("span", null, T("筛选与工具", "Filters & tools"))), /* @__PURE__ */ React.createElement("div", null, scope === "sent" && Object.keys(counts).length > 1 && /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("label", { htmlFor: "trk-state" }, T("进展", "Where it stands")), /* @__PURE__ */ React.createElement("select", { id: "trk-state", value: view.state, onChange: (e) => set({ state: e.target.value }) }, /* @__PURE__ */ React.createElement("option", { value: "" }, T("全部", "All")), ["talking", "offer", "working", "sent", "quiet", "closed", "withdrawn"].filter((w) => counts[w]).map((w) => /* @__PURE__ */ React.createElement("option", { key: w, value: w }, whereName(w), " (", counts[w], ")")))), /* @__PURE__ */ React.createElement("label", { htmlFor: "trk-tier" }, T("梯队", "Tier")), /* @__PURE__ */ React.createElement("select", { id: "trk-tier", value: view.tier, onChange: (e) => set({ tier: e.target.value }) }, /* @__PURE__ */ React.createElement("option", { value: "all" }, T("全部梯队", "All tiers")), TIERS.map((t) => /* @__PURE__ */ React.createElement("option", { key: t.id, value: t.id }, T(t.zh, t.en))), /* @__PURE__ */ React.createElement("option", { value: "" }, T("未分级", "Unranked"))), !!teers.length && /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("label", { htmlFor: "trk-teer" }, "TEER"), /* @__PURE__ */ React.createElement("select", { id: "trk-teer", value: view.teer, onChange: (e) => set({ teer: e.target.value }) }, /* @__PURE__ */ React.createElement("option", { value: "" }, T("全部", "All")), teers.map((t) => /* @__PURE__ */ React.createElement("option", { key: t, value: t }, "TEER ", t)))), lsGet("anthropicKey") && /* @__PURE__ */ React.createElement("button", { type: "button", className: "btn", onClick: () => setShowBatch(true) }, T("为多个职位定制简历", "Tailor résumés for several jobs")), /* @__PURE__ */ React.createElement("button", { type: "button", className: "btn", onClick: () => {
+    prefillGhost(jobs.filter((j) => j.status === "interested"));
+    go("ghost");
+  } }, T("检查收藏", "Check saved rows"))))), !!(chips.length || query) && /* @__PURE__ */ React.createElement("div", { className: "chips" }, chips.map(([k, label, empty]) => /* @__PURE__ */ React.createElement("button", { type: "button", className: "chip", key: k, onClick: () => set({ [k]: empty }) }, label, /* @__PURE__ */ React.createElement(Icon, { name: "x", size: 12 }))), /* @__PURE__ */ React.createElement("button", { type: "button", className: "chip", onClick: clear }, T("清除筛选", "Clear filters"))), filtered && /* @__PURE__ */ React.createElement("p", { className: "applications-meta", role: "status" }, T(`找到 ${hits.length} 条`, `${hits.length} ${hits.length === 1 ? "match" : "matches"}`)), /* @__PURE__ */ React.createElement("p", { id: "pipeline-announcement", className: "sr-only", role: "status", "aria-live": "polite" }, announcement), /* @__PURE__ */ React.createElement("div", { className: "pipeline application-list", "data-region": region, "data-scope": scope }, body())), toast);
+}
+const showLatest = (el) => {
+  if (el) el.scrollLeft = el.scrollWidth;
+};
+function SubNav({ tab, go }) {
+  const set = [["addjob", "watchdog", "ghost"], ["apply", "library", "profile", "diagnosis"]].find((s) => s.includes(tab));
+  if (!set || tab === "apply" && /^#apply\//.test(location.hash)) return null;
+  return /* @__PURE__ */ React.createElement("nav", { className: "subnav", "aria-label": T("同一页下的部分", "Parts of this page") }, set.map((id) => {
+    const t = TABS.find((x) => x.id === id);
+    return /* @__PURE__ */ React.createElement("a", { key: id, "data-sub": id, href: tabHref(id), "aria-current": tab === id ? "page" : void 0, onClick: (e) => {
+      e.preventDefault();
+      go(id);
+    } }, T(t.zh, t.label));
+  }));
+}
+function OldSaved({ jobs, onFill }) {
+  const old = jobs.filter((j) => j.status === "interested" && Ledger.age(j.dateAdded) > 30);
+  if (!old.length) return null;
+  return /* @__PURE__ */ React.createElement("div", { className: "saved-health" }, /* @__PURE__ */ React.createElement("p", null, T(`${old.length} 条收藏超过 30 天`, `${old.length} saved over 30 days ago`)), /* @__PURE__ */ React.createElement("button", { type: "button", className: "btn", onClick: () => {
+    prefillGhost(old);
+    onFill();
+  } }, T("检查这些收藏", "Check these rows")));
 }
 function kitLabel(value) {
   if (typeof value === "string") return value;
@@ -1446,6 +1776,8 @@ function sampleJobs(region = "canada") {
   const saved = Array.from({ length: 38 }, (_, i) => ({ id: `demo-saved-${i}`, company: i === 0 ? "Kittiwake Freight" : savedCompanies[i * 5 % 13], role: savedRoles[i * 3 % 11], status: "interested", priority: `T${i % 4 + 1}`, dateAdded: ago(i < 8 ? 35 + i * 4 : 2 + i % 25), location: savedPlaces[i * 2 % 7], salaryRange: "$65k – $80k", applicationDeadline: i === 0 ? day(9) : "", postingUrl: i < 3 ? `https://www.linkedin.com/jobs/view/900000000${i}` : `https://example.com/jobs/saved-${i}`, jdText: "SQL reporting and clear operational analysis." }));
   const sentRoles = ["Data Analyst", "Product Analyst", "Reporting Analyst", "Business Analyst", "Analytics Engineer", "Operations Analyst", "Junior Data Scientist"];
   const sent = Array.from({ length: 11 }, (_, i) => ({ id: `demo-waiting-${i}`, company: ["Maple Coast Bank", "Clearwater Supply", "Westport Research", "Bayside Housing", "Harrow & Vale"][i % 5], role: sentRoles[i * 3 % 7], status: "applied", priority: "T2", dateAdded: ago(3 + i * 3), appliedAt: ago(2 + i * 3 + (i === 10 ? 8 : 0)), location: savedPlaces[(i * 3 + 1) % 7], salaryRange: "$70k – $85k", applicationDeadline: "" }));
+  const prepared = { 2: { prepared: day(-1), need: "account", company: "Seabrook Housing", applicationDeadline: day(5), postingUrl: "https://example.com/careers" }, 3: { prepared: day(-1), need: "ready" }, 5: { prepared: day(-2), need: "consent", applicationDeadline: day(13) }, 6: { prepared: day(-2), hold: "Pays under the floor set for this search" }, 7: { prepared: day(-2), hold: "The posting looks expired" } };
+  saved.forEach((j, i) => Object.assign(j, prepared[i]));
   return [...core.map((j) => j.id === "demo7" ? { ...j, status: "rejected" } : j), ...saved, ...sent, { id: "demo-talking", company: "Pine Bay Transit", role: "Operations Analyst", status: "interviewing", priority: "T1", dateAdded: ago(12), location: "Vancouver, BC", notes: "First call on Friday" }];
 }
 function sampleProfile() {
@@ -2506,6 +2838,8 @@ function parseJdFields(text) {
   return { role, company, location: location2, salaryRange: salary, applicationDeadline: deadline };
 }
 const ICON_PATHS = {
+  filter: /* @__PURE__ */ React.createElement("path", { d: "M4 7h16M7 12h10M10 17h4" }),
+  search: /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("circle", { cx: "11", cy: "11", r: "6.5" }), /* @__PURE__ */ React.createElement("path", { d: "m16 16 4 4" })),
   dots: /* @__PURE__ */ React.createElement("path", { d: "M5 12h.01M12 12h.01M19 12h.01" }),
   info: /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("circle", { cx: "12", cy: "12", r: "9" }), /* @__PURE__ */ React.createElement("path", { d: "M12 11v6M12 7h.01" })),
   check: /* @__PURE__ */ React.createElement("path", { d: "m5 12 4 4L19 6" }),
@@ -2555,23 +2889,6 @@ function Card({ children, className = "" }) {
 function Btn({ children, onClick, variant = "secondary", disabled = false, className = "", title, type = "button", ...rest }) {
   const v = { primary: "btn-primary", secondary: "", danger: "btn-danger", ghost: "btn-ghost" };
   return /* @__PURE__ */ React.createElement("button", { type, onClick, disabled, title, className: `btn ${v[variant] || ""} ${className}`, ...rest }, children);
-}
-const STATUS_TAG = { interested: "tag-draft", applied: "tag-neutral", interviewing: "tag-info", offered: "tag-success", working: "tag-success", rejected: "tag-neutral", interview_rejected: "tag-neutral" };
-function StatusPill({ status }) {
-  const s = STATUSES.find((x) => x.id === status);
-  return /* @__PURE__ */ React.createElement("span", { className: `tag ${STATUS_TAG[status] || "tag-neutral"}` }, s ? stName(s) : String(status || ""));
-}
-function TierPill({ tier }) {
-  const t = tierMeta(tier);
-  if (!t) return null;
-  return /* @__PURE__ */ React.createElement("span", { className: "chip" }, T(t.zh, t.en));
-}
-function StatusField({ value, onChange, name }) {
-  const known = STATUSES.some((s) => s.id === value);
-  return /* @__PURE__ */ React.createElement("label", { className: "status-field", "data-status": known ? value : "unknown" }, name && /* @__PURE__ */ React.createElement("span", { className: "sr-only" }, name), /* @__PURE__ */ React.createElement("select", { value: value || "", onChange: (e) => onChange(e.target.value) }, !known && /* @__PURE__ */ React.createElement("option", { value: value || "" }, String(value || "—")), STATUSES.map((s) => /* @__PURE__ */ React.createElement("option", { key: s.id, value: s.id }, stName(s)))), /* @__PURE__ */ React.createElement(Icon, { name: "down", size: 12, className: "chev" }));
-}
-function StatusSelect({ value, onChange }) {
-  return /* @__PURE__ */ React.createElement(StatusField, { value, onChange, name: T("状态", "Status") });
 }
 function SectionHdr({ title, action }) {
   return /* @__PURE__ */ React.createElement("div", { className: "card-head" }, /* @__PURE__ */ React.createElement("h2", null, title), action);
@@ -3624,21 +3941,10 @@ function BatchTailorModal({ region, jobs, setJobs, resumeDb, formatting, onClose
     setSelected(s);
   } }), /* @__PURE__ */ React.createElement("span", { className: "nm" }, /* @__PURE__ */ React.createElement("b", null, j.role), " · ", j.company)), progress[j.id] && /* @__PURE__ */ React.createElement("span", { className: `tag ${TAG[progress[j.id]][0]}` }, TAG[progress[j.id]][1])))) : /* @__PURE__ */ React.createElement("p", { className: "hint" }, T("没有带职位描述的「感兴趣」职位。先加几个状态为「感兴趣」的职位，并贴上它们的描述。", "No Interested jobs have a job description. Add jobs with the status Interested and paste their descriptions first.")), noJd.length > 0 && /* @__PURE__ */ React.createElement("p", { className: "hint" }, T(`${noJd.length} 个「感兴趣」职位没有职位描述——先打开它们贴上描述。`, `${noJd.length} Interested ${plural(noJd.length, "job has", "jobs have")} no job description — open ${plural(noJd.length, "it", "them")} and paste one first.`)), haveResume > 0 && /* @__PURE__ */ React.createElement("p", { className: "hint" }, T(`${haveResume} 个「感兴趣」职位已经有定制简历（不在上面）。在职位里删掉简历就能重新定制。`, `${haveResume} Interested ${plural(haveResume, "job already has", "jobs already have")} a tailored resume (not listed). Delete the resume in the job to tailor it again.`)), running && total > 0 && /* @__PURE__ */ React.createElement("div", { className: "bt-progress" }, /* @__PURE__ */ React.createElement("div", { className: "progress", role: "progressbar", "aria-label": T("进度", "Progress"), "aria-valuemin": 0, "aria-valuemax": total, "aria-valuenow": finished }, /* @__PURE__ */ React.createElement("i", { style: { transform: `scaleX(${finished / total})` } })), /* @__PURE__ */ React.createElement("p", { className: "hint", role: "status" }, T(`正在定制第 ${Math.min(finished + 1, total)} / ${total} 份…`, `Tailoring resume ${Math.min(finished + 1, total)} of ${total}…`))), log.length > 0 && /* @__PURE__ */ React.createElement("pre", { className: "sunken bt-log", role: "log", "aria-live": "polite" }, log.join("\n")), /* @__PURE__ */ React.createElement("div", { className: "dlg-acts" }, /* @__PURE__ */ React.createElement("span", { className: "hint bt-sel" }, T(`已选 ${selected.size} 个`, `${selected.size} jobs selected`)), /* @__PURE__ */ React.createElement(Btn, { onClick: onClose, disabled: running }, log.length && !running ? T("关闭", "Close") : T("取消", "Cancel")), /* @__PURE__ */ React.createElement(Btn, { variant: "primary", onClick: startBatch, disabled: running || !selected.size || !eligible.length }, running ? T("处理中…", "Working…") : T(`定制 ${selected.size} 份简历`, `Tailor ${selected.size} ${plural(selected.size, "resume", "resumes")}`))));
 }
-const PIPELINE_STAGES = [
-  { id: "want", statuses: ["interested"], en: "To apply", zh: "待投递", glyph: /* @__PURE__ */ React.createElement("path", { d: "M10 7.5h8v13l-4-3-4 3z" }) },
-  { id: "sent", statuses: ["applied"], en: "Applied", zh: "已投递", glyph: /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("path", { d: "M7 10h14v9H7z" }), /* @__PURE__ */ React.createElement("path", { d: "m7 10.5 7 5 7-5" })) },
-  { id: "talk", statuses: ["interviewing"], en: "Interviewing", zh: "面试中", glyph: /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("path", { d: "M7.5 9.5h9v6h-5l-3 2.5v-2.5h-1z" }), /* @__PURE__ */ React.createElement("path", { d: "M18.5 12.5h2v5.5h-1v2l-2.5-2h-4" })) },
-  { id: "won", statuses: ["offered", "working"], en: "Offer · Working", zh: "Offer · 在职", glyph: /* @__PURE__ */ React.createElement("path", { d: "m9 14.5 3.3 3.3L19 11" }) },
-  { id: "shut", statuses: ["rejected", "interview_rejected"], en: "Closed", zh: "已结束", glyph: /* @__PURE__ */ React.createElement("path", { d: "m10 10 8 8M18 10l-8 8" }) }
-];
-const pipelineStage = (status) => PIPELINE_STAGES.find((s) => s.statuses.includes(status)) || PIPELINE_STAGES[4];
 const ledgerDate = (value) => {
   const d = new Date(value);
   return !value ? "" : isNaN(d) ? String(value) : d.toLocaleDateString(lang === "zh" ? "zh-CN" : "en-GB", { month: "short", day: "numeric", timeZone: "UTC" });
 };
-function StageStamp({ stage, size = 28 }) {
-  return /* @__PURE__ */ React.createElement("svg", { className: "stage-stamp", width: size, height: size, style: { width: `calc(${size} * var(--suite-px, 1px))`, height: `calc(${size} * var(--suite-px, 1px))` }, viewBox: "0 0 28 28", "aria-hidden": "true" }, /* @__PURE__ */ React.createElement("circle", { className: "ring", cx: "14", cy: "14", r: "12.2" }), /* @__PURE__ */ React.createElement("circle", { className: "ring2", cx: "14", cy: "14", r: "10" }), /* @__PURE__ */ React.createElement("g", { className: "glyph" }, stage.glyph));
-}
 const GROUP_GLYPHS = {
   talk: /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("path", { d: "M7.500 9.500h9v6h-5l-3 2.500v-2.500h-1z" }), /* @__PURE__ */ React.createElement("path", { d: "M18.500 12.500h2v5.500h-1v2l-2.500-2h-4" })),
   yours: /* @__PURE__ */ React.createElement("path", { d: "M10 20.500v-13M10 8h8.500l-2.600 3.250 2.600 3.250H10" }),
@@ -3661,140 +3967,6 @@ function tierFolds(region) {
   } catch {
     return {};
   }
-}
-function TrackerTab({ region, jobs, setJobs, onOpen, resumeDb, formatting, initialStatus, onAdd, focusJobId, onFocused, desk, go }) {
-  const [filter, setFilter] = useState(initialStatus || "all"), [tierFilter, setTierFilter] = useState("all"), [search, setSearch] = useState(""), [showBatch, setShowBatch] = useState(false), [folds, setFolds] = useState(() => tierFolds(region)), [groups, setGroups] = useState(() => {
-    try {
-      return JSON.parse(localStorage.getItem(`jobapp:groups:${region}`) || "{}");
-    } catch {
-      return {};
-    }
-  }), [focusId, setFocusId] = useState(focusJobId || null), [announcement, setAnnouncement] = useState("");
-  useEffect(() => {
-    if (!focusJobId) return;
-    const job = jobs.find((j) => j.id === focusJobId);
-    if (!job) return;
-    setFilter("all");
-    if (job.status === "interested") foldTier(tierKey(job), true);
-    foldGroup(groupFor(display(job)), true);
-    setFocusId(focusJobId);
-  }, [focusJobId, jobs]);
-  useEffect(() => {
-    if (!focusId) return;
-    const b = document.querySelector(`[data-job="${CSS.escape(String(focusId))}"] .job-open`);
-    if (b?.checkVisibility()) {
-      b.focus();
-      setFocusId(null);
-      onFocused?.();
-    }
-  }, [focusId, jobs, folds, groups, filter]);
-  const foldTier = (tier, open) => setFolds((old) => {
-    const next = { ...old, [tier]: open };
-    try {
-      localStorage.setItem(`jobapp:tier-folds:${region}`, JSON.stringify(next));
-    } catch {
-    }
-    return next;
-  });
-  const foldGroup = (id, open) => setGroups((old) => {
-    const next = { ...old, [id]: open };
-    try {
-      localStorage.setItem(`jobapp:groups:${region}`, JSON.stringify(next));
-    } catch {
-    }
-    return next;
-  });
-  const linked = (job) => desk.kits.find((k) => k.jobRef?.region === region && String(k.jobRef.id) === String(job.id));
-  const record = (kit) => desk.progress.find((r) => r.id === kit?.id) || {};
-  const display = (job) => {
-    const kit = linked(job);
-    return Ledger.state(kit, record(kit), job);
-  };
-  useListMovement("[data-job]", jobs.map((j) => `${j.id}:${j.status}`).join(","));
-  const groupFor = (state) => ({ talking: "talk", offer: "talk", yours: "ready", ready: "ready", sent: "sent", saved: "want", working: "working", quiet: "quiet", closed: "shut" })[state] || "shut";
-  const groupNames = { talk: T("沟通中", "Talking"), ready: T("待发送", "Ready to send"), sent: T("已投递", "Sent"), want: T("已收藏", "Saved"), working: T(cecShown() ? "在职·计工时" : "在职", cecShown() ? "Working (CEC hours)" : "Working"), quiet: T("未回复", "No reply"), shut: T("已结束", "Closed") };
-  const filtered = jobs.filter((j) => (tierFilter === "all" || tierKey(j) === tierFilter) && (!search || `${j.company} ${j.role} ${j.location}`.toLowerCase().includes(search.toLowerCase()))).sort((a, b) => String(a.company || "").localeCompare(String(b.company || "")));
-  const visible = filtered.filter((j) => filter === "all" || j.status === filter || groupFor(display(j)) === filter);
-  const updateStatus = async (id, status) => HubSettingsRuntime.track(async () => {
-    const job = jobs.find((j) => j.id === id);
-    if (!job) return;
-    const updated = jobs.map((j) => j.id === id ? { ...j, ...Ledger.jobStatusPatch(j, status) } : j);
-    setFilter("all");
-    if (status === "interested") foldTier(tierKey(job), true);
-    foldGroup(groupFor(Ledger.state(null, {}, updated.find((j) => j.id === id))), true);
-    const kit = linked(job);
-    if (kit) {
-      const ok = await desk.update(kit.id, (r) => Ledger.progressForStatus(r, status), { jobStatus: status });
-      if (!ok) return;
-    } else {
-      setJobs(updated);
-      await saveJson(`${region}:jobs`, updated);
-    }
-    setFocusId(id);
-    setAnnouncement(T(`${job.role}：${statusLabel(status)}`, `${job.role}: ${statusLabel(status)}`));
-  });
-  const clear = () => {
-    setFilter("all");
-    setTierFilter("all");
-    setSearch("");
-  };
-  const decisionFact = (job) => {
-    const kit = linked(job), progress = record(kit), state = display(job);
-    const sentAt = progress.appliedAt || job.appliedAt;
-    const sentAge = Ledger.age(sentAt);
-    if (state === "offer") return stateName("offer");
-    if (["sent", "quiet"].includes(state) && sentAge != null) return T(`已投递 ${sentAge} 天`, `Sent ${sentAge} days ago`);
-    if (progress.outcome) return `${kitOutcomeLabel(progress.outcome)}${progress.outcomeDate ? " " + ledgerDate(progress.outcomeDate) : ""}`;
-    const deadline = kit?.deadline || job.applicationDeadline;
-    if (deadline && !["closed", "working", "talking"].includes(state)) return `${ApplyKits.days(deadline, localISO(/* @__PURE__ */ new Date())) < 0 ? T("已截止 ", "Closed ") : T("截止 ", "Closes ")}${ledgerDate(deadline)}`;
-    const firstLine = (text) => String(text || "").split(/\n|\s[—–]\s/)[0].trim();
-    if (state === "talking") return firstLine(progress.outcomeNote || job.notes);
-    if (["sent", "quiet"].includes(state)) return T("未记录投递日期", "No send date");
-    if (state === "working") return job.startDate ? T(`${ledgerDate(job.startDate)} 入职`, `Since ${ledgerDate(job.startDate)}`) : job.location || "";
-    if (state === "closed") return job.status === "interview_rejected" ? T("面试后结束", "After an interview") : job.statusChangedAt ? ledgerDate(job.statusChangedAt) : "";
-    return job.location || "";
-  };
-  const card = (job) => {
-    const role = job.role || T("（无职位名）", "(no title)"), company = job.company || T("（无公司）", "(no company)"), fact = decisionFact(job);
-    return /* @__PURE__ */ React.createElement("li", { key: job.id, className: "job application-row", "data-status": job.status, "data-job": job.id, "data-entry": "row" }, /* @__PURE__ */ React.createElement("button", { className: "job-open", title: `${role} · ${company}${fact ? ` · ${fact}` : ""}`, onClick: () => onOpen(job.id) }, /* @__PURE__ */ React.createElement("b", { className: "role" }, role), /* @__PURE__ */ React.createElement("span", { className: "job-line" }, /* @__PURE__ */ React.createElement("span", { className: "job-sub" }, company), fact && /* @__PURE__ */ React.createElement("span", { className: "row-fact" }, fact))), /* @__PURE__ */ React.createElement("details", { className: "job-move", onKeyDown: (e) => {
-      const d = e.currentTarget, items = [...d.querySelectorAll("[data-move-status]")];
-      if (e.key === "Escape") {
-        e.preventDefault();
-        e.stopPropagation();
-        d.open = false;
-        d.querySelector("summary").focus();
-      }
-      if (["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key)) {
-        e.preventDefault();
-        d.open = true;
-        const i = items.indexOf(document.activeElement);
-        items[e.key === "Home" ? 0 : e.key === "End" ? items.length - 1 : (i + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length]?.focus();
-      }
-    }, onBlur: (e) => {
-      if (!e.currentTarget.contains(e.relatedTarget)) e.currentTarget.open = false;
-    } }, /* @__PURE__ */ React.createElement("summary", { "aria-label": T(`移动「${role}」到…`, `Move ${role} to…`) }, /* @__PURE__ */ React.createElement(Icon, { name: "dots" })), /* @__PURE__ */ React.createElement("div", { className: "move-options", role: "group", "aria-label": T("移至状态", "Move to status") }, STATUSES.filter((st) => st.id !== job.status).map((st) => /* @__PURE__ */ React.createElement("button", { type: "button", key: st.id, "data-move-status": st.id, onClick: (e) => {
-      e.currentTarget.closest("details").open = false;
-      updateStatus(job.id, st.id);
-    } }, stName(st))))));
-  };
-  return /* @__PURE__ */ React.createElement("div", { className: "tracker-view" }, showBatch && /* @__PURE__ */ React.createElement(BatchTailorModal, { region, jobs, setJobs, resumeDb, formatting, onClose: () => setShowBatch(false) }), /* @__PURE__ */ React.createElement("div", { className: "list-header" }, /* @__PURE__ */ React.createElement(PageHead, { title: T("申请清单", "Applications") }), /* @__PURE__ */ React.createElement(Btn, { variant: "primary", onClick: onAdd }, T("添加职位", "Add job")), /* @__PURE__ */ React.createElement("label", { className: "sr-only", htmlFor: "trk-search" }, T("搜索申请", "Search applications")), /* @__PURE__ */ React.createElement("input", { id: "trk-search", type: "search", placeholder: T("搜索申请", "Search applications"), value: search, onChange: (e) => setSearch(e.target.value) }), /* @__PURE__ */ React.createElement("details", { className: "filter-tools" }, /* @__PURE__ */ React.createElement("summary", null, T("筛选与工具", "Filters & tools"), /* @__PURE__ */ React.createElement(Icon, { name: "down", size: 14 })), /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("label", { htmlFor: "trk-tier" }, T("梯队", "Tier")), /* @__PURE__ */ React.createElement("select", { id: "trk-tier", value: tierFilter, onChange: (e) => setTierFilter(e.target.value) }, /* @__PURE__ */ React.createElement("option", { value: "all" }, T("全部梯队", "All tiers")), TIERS.map((t) => /* @__PURE__ */ React.createElement("option", { key: t.id, value: t.id }, T(t.zh, t.en))), /* @__PURE__ */ React.createElement("option", { value: "" }, T("未分级", "Unranked"))), lsGet("anthropicKey") && /* @__PURE__ */ React.createElement(Btn, { onClick: () => setShowBatch(true) }, T("为多个职位定制简历", "Tailor résumés for several jobs")), /* @__PURE__ */ React.createElement("button", { className: "btn", onClick: () => {
-    prefillGhost(jobs.filter((j) => j.status === "interested"));
-    go("ghost");
-  } }, T("检查收藏", "Check saved rows")))), (filter !== "all" || tierFilter !== "all" || search) && /* @__PURE__ */ React.createElement(Btn, { onClick: clear }, T("清除筛选", "Clear filters"))), /* @__PURE__ */ React.createElement(DeskError, { desk }), (search || tierFilter !== "all" || filter !== "all") && /* @__PURE__ */ React.createElement("p", { className: "applications-meta", role: "status" }, T(`找到 ${visible.length} 条`, `${visible.length} matches`)), /* @__PURE__ */ React.createElement("p", { id: "pipeline-announcement", className: "sr-only", role: "status", "aria-live": "polite" }, announcement), /* @__PURE__ */ React.createElement("div", { className: "pipeline application-list", "data-region": region }, Object.keys(groupNames).map((group) => {
-    const items = visible.filter((j) => groupFor(display(j)) === group);
-    if (!items.length) return null;
-    return /* @__PURE__ */ React.createElement("section", { className: `pipeline-stage s-${group}`, "data-stage": group, key: group }, /* @__PURE__ */ React.createElement("details", { className: "application-group", open: groups[group] ?? !["quiet", "shut"].includes(group) }, /* @__PURE__ */ React.createElement("summary", { onClick: (e) => {
-      e.preventDefault();
-      foldGroup(group, !(groups[group] ?? !["quiet", "shut"].includes(group)));
-    } }, /* @__PURE__ */ React.createElement(GroupStamp, { group }), /* @__PURE__ */ React.createElement("h2", null, groupNames[group]), /* @__PURE__ */ React.createElement("span", { className: "stage-n" }, items.length), /* @__PURE__ */ React.createElement(Icon, { name: "chevron", size: 14 })), group === "want" ? [...TIERS.map((t) => t.id), ""].map((id) => {
-      const tierJobs = items.filter((j) => tierKey(j) === id);
-      if (!tierJobs.length) return null;
-      return /* @__PURE__ */ React.createElement("details", { className: "pipeline-tier", key: id, "data-tier": id || "none", open: folds[id] ?? (id === "T1" || id === "") }, /* @__PURE__ */ React.createElement("summary", { onClick: (e) => {
-        e.preventDefault();
-        foldTier(id, !(folds[id] ?? (id === "T1" || id === "")));
-      } }, /* @__PURE__ */ React.createElement(Icon, { name: "chevron", size: 12 }), /* @__PURE__ */ React.createElement("span", null, id ? T(`第 ${id.slice(1)} 梯队`, `Tier ${id.slice(1)}`) : T("未分级", "Unranked")), /* @__PURE__ */ React.createElement("span", { className: "stage-n" }, tierJobs.length)), /* @__PURE__ */ React.createElement("ul", { className: "pipeline-cards" }, tierJobs.map(card)));
-    }) : /* @__PURE__ */ React.createElement("ul", { className: "pipeline-cards" }, items.map(card))));
-  })), !visible.length && /* @__PURE__ */ React.createElement("div", { className: "empty" }, /* @__PURE__ */ React.createElement("h2", null, jobs.length ? T("没有符合这些筛选条件的申请", "No applications match these filters") : T(`${rName(REGION_BY[region])}还没有申请`, `No applications in ${rName(REGION_BY[region])} yet`)), /* @__PURE__ */ React.createElement(Btn, { onClick: jobs.length ? clear : onAdd }, jobs.length ? T("清除筛选", "Clear filters") : T("添加职位", "Add job"))));
 }
 function PdfUploadField({ label, pdfKey }) {
   const [dataUrl, setDataUrl] = useState(() => loadPdfLocal(pdfKey));
@@ -3894,6 +4066,7 @@ function JobDetail({ region, job, resumeDb, formatting, glossary, library, jobs,
   const [form, setForm] = useState({ ...job });
   const [saving, setSaving] = useState(false);
   const [notesSaved, setNotesSaved] = useState(false);
+  const [part, setPart] = useState("");
   const openedWith = useRef(SafeMerge.snapshot(job)), latestForm = useRef(form);
   latestForm.current = form;
   useSettingsDraft(editing && !SafeMerge.same(form, job) || (form.notes || "") !== (job.notes || ""));
@@ -3903,7 +4076,8 @@ function JobDetail({ region, job, resumeDb, formatting, glossary, library, jobs,
     setEditing(false);
   }, [job.id]);
   useEffect(() => {
-    if (h1.current) h1.current.focus();
+    window.scrollTo(0, 0);
+    if (h1.current) h1.current.focus({ preventScroll: true });
   }, [job.id]);
   const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
   const updateJob = async (patch) => {
@@ -3965,16 +4139,29 @@ function JobDetail({ region, job, resumeDb, formatting, glossary, library, jobs,
       [T("入职 · 离职", "Start · End"), `${form.startDate ? fmtDate(form.startDate) : dash} · ${form.endDate ? fmtDate(form.endDate) : dash}`]
     ] : []
   ];
-  return /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("button", { type: "button", className: "back-link", onClick: onBack }, /* @__PURE__ */ React.createElement("svg", { viewBox: "0 0 24 24", "aria-hidden": "true" }, /* @__PURE__ */ React.createElement("path", { d: "m15 6-6 6 6 6" })), T("返回申请清单", "Back to Applications")), desk && /* @__PURE__ */ React.createElement(DeskError, { desk }), /* @__PURE__ */ React.createElement("div", { className: "page-head" }, /* @__PURE__ */ React.createElement("div", { className: "titles" }, /* @__PURE__ */ React.createElement("h1", { id: "job-sheet-title", ref: h1, tabIndex: -1 }, form.role || T("（无职位名）", "(no title)")), /* @__PURE__ */ React.createElement("p", { className: "sub" }, form.company || T("（无公司）", "(no company)"), form.location ? ` · ${form.location}` : "", t ? ` · ${T(t.zh, t.en)}` : "")), /* @__PURE__ */ React.createElement("div", { className: "acts" }, /* @__PURE__ */ React.createElement(StatusField, { value: form.status, onChange: (val) => {
-    set("status", val);
-    updateJob({ status: val });
-  }, name: T("状态", "Status") }), kit && /* @__PURE__ */ React.createElement("a", { className: "btn btn-primary", href: kitHref(kit) }, T("打开投递材料包", "Open the Apply kit")), !editing && /* @__PURE__ */ React.createElement(Btn, { onClick: () => {
-    openedWith.current = SafeMerge.snapshot(job);
-    setEditing(true);
-  } }, T("编辑详情", "Edit details")))), /* @__PURE__ */ React.createElement("div", { className: "stack" }, !editing ? /* @__PURE__ */ React.createElement("section", { className: "sheet-facts", "aria-labelledby": "det-h" }, /* @__PURE__ */ React.createElement("h2", { id: "det-h", className: "sr-only" }, T("详情", "Details")), /* @__PURE__ */ React.createElement("dl", { className: "kv4" }, kv.filter(([, val]) => val && val !== dash && val !== `${dash} · ${dash}`).map(([k, val]) => /* @__PURE__ */ React.createElement("div", { key: k }, /* @__PURE__ */ React.createElement("dt", null, k), /* @__PURE__ */ React.createElement("dd", null, val))))) : /* @__PURE__ */ React.createElement("section", { className: "card", "aria-labelledby": "edit-h" }, /* @__PURE__ */ React.createElement("div", { className: "card-head" }, /* @__PURE__ */ React.createElement("h2", { id: "edit-h" }, T("编辑详情", "Edit details"))), /* @__PURE__ */ React.createElement(JobFields, { form, set, idPrefix: "ed" }), /* @__PURE__ */ React.createElement(Fld, { id: "ed-jd", label: T("职位描述", "Job description") }, /* @__PURE__ */ React.createElement("textarea", { id: "ed-jd", className: "jd-box mono", value: form.jdText || "", onChange: (e) => set("jdText", e.target.value) })), /* @__PURE__ */ React.createElement("div", { className: "form-acts" }, /* @__PURE__ */ React.createElement(Btn, { onClick: cancelEdit }, T("取消", "Cancel")), /* @__PURE__ */ React.createElement(Btn, { variant: "primary", onClick: handleSaveAll, disabled: saving }, saving ? T("保存中…", "Saving…") : T("保存更改", "Save changes")))), /* @__PURE__ */ React.createElement(AiPromptSection, { resumeDb, job: form, formatting, glossary, tailoredResume: form.tailoredResume || "", library, region, onOpenProfile }), /* @__PURE__ */ React.createElement("div", { className: "slots-wrap" }, /* @__PURE__ */ React.createElement("div", { className: "card-head" }, /* @__PURE__ */ React.createElement("h2", null, T("这份申请的 PDF", "PDFs for this application")), /* @__PURE__ */ React.createElement("details", { className: "page-help" }, /* @__PURE__ */ React.createElement("summary", { "aria-label": T("怎么拿到 PDF", "How to get the PDFs") }, /* @__PURE__ */ React.createElement(Icon, { name: "info" })), /* @__PURE__ */ React.createElement("p", { className: "hint" }, T(
-    "从 Claude 拿 PDF：打开 Analysis 工具，粘贴提示词，下载生成的文件，再上传到这里。多数投递系统要分开上传简历和求职信；只要一个文件时（比如用邮件投递），求职信提示词已经让 Claude 做成两页：第一页简历，第二页求职信。文件保存在你仓库的 data/files/ 里，并缓存在这个浏览器中。",
-    "Get the PDF from Claude: turn on the Analysis tool, paste the prompt, download the file, upload it here. Most application portals take the resume and the cover letter as separate files; when one file is wanted (an email application, say), the cover-letter prompt already asks Claude for two pages, the resume first. Files are saved to data/files/ in your repo and cached in this browser."
-  )))), /* @__PURE__ */ React.createElement("div", { className: "slots" }, /* @__PURE__ */ React.createElement(PdfUploadField, { label: T("定制简历 · PDF", "Tailored resume · PDF"), pdfKey: `${region}:${job.id}:resume` }), /* @__PURE__ */ React.createElement(PdfUploadField, { label: T("求职信 · PDF", "Cover letter · PDF"), pdfKey: `${region}:${job.id}:cover` }))), /* @__PURE__ */ React.createElement("section", { className: "card", "aria-labelledby": "notes-h" }, /* @__PURE__ */ React.createElement("div", { className: "card-head" }, /* @__PURE__ */ React.createElement("h2", { id: "notes-h" }, T("我的备注", "My notes"))), /* @__PURE__ */ React.createElement(
+  const record = kit && desk?.progress.find((r) => r.id === kit.id) || {};
+  const state = Ledger.state(kit, record, job), group = Book.group(job, state), isSent = group === "sent";
+  const stamp = record.appliedAt || job.appliedAt || "";
+  const link = jobLink(job), proof = typeof job.proof === "string" ? job.proof.trim() : "", version = typeof job.resumeVersion === "string" ? job.resumeVersion.trim() : "";
+  const hasCall = isSent && !!(job.notes || job.jdText);
+  const hasSent = !!(proof || version || link || kit || job.applyMethod || !isSent && (job.hold || Book.need(job)));
+  const tabs = [hasCall && ["call", T("如果来电", "If they call")], hasSent && ["sent", isSent ? T("发出的内容", "What was sent") : T("备好的内容", "What is ready")], ["notes", T("备注与详情", "Notes and details")], ["files", T("文件与提示词", "Files and prompts")]].filter(Boolean);
+  const shown = tabs.some((x) => x[0] === part) ? part : tabs[0][0];
+  const need = Book.need(job);
+  const log = [
+    job.dateAdded && [job.dateAdded, T("收藏", "Saved")],
+    job.prepared && [job.prepared, T("材料备好", "Papers ready")],
+    isSent && stamp && [stamp, T("投出", "Sent")],
+    job.statusChangedAt && job.status !== "applied" && job.status !== "interested" && [job.statusChangedAt, statusLabel(job.status)]
+  ].filter(Boolean);
+  const escape2 = (e) => {
+    if (e.key !== "Escape" || e.defaultPrevented || editing || document.querySelector("dialog[open]") || e.target.closest?.('input,textarea,select,[contenteditable="true"]')) return;
+    onBack();
+  };
+  return /* @__PURE__ */ React.createElement("div", { className: "job-detail-sheet", onKeyDown: escape2 }, /* @__PURE__ */ React.createElement("button", { type: "button", className: "back-link", onClick: onBack }, /* @__PURE__ */ React.createElement("svg", { viewBox: "0 0 24 24", "aria-hidden": "true" }, /* @__PURE__ */ React.createElement("path", { d: "m15 6-6 6 6 6" })), T("全部申请", "All applications")), desk && /* @__PURE__ */ React.createElement(DeskError, { desk }), /* @__PURE__ */ React.createElement("div", { className: "jobpage" }, /* @__PURE__ */ React.createElement("div", { className: "job-main" }, /* @__PURE__ */ React.createElement("header", { className: "jh" }, /* @__PURE__ */ React.createElement("h1", { id: "job-sheet-title", ref: h1, tabIndex: -1 }, form.company || T("（无公司）", "(no company)")), /* @__PURE__ */ React.createElement("p", { className: "jh-role" }, form.role || T("（无职位名）", "(no title)")), /* @__PURE__ */ React.createElement("p", { className: "facts" }, form.location && /* @__PURE__ */ React.createElement("span", null, form.location), form.salaryRange && /* @__PURE__ */ React.createElement("span", null, form.salaryRange), t && /* @__PURE__ */ React.createElement("span", null, T(t.zh, t.en)), cecShown() && teerOf(form.noc) && /* @__PURE__ */ React.createElement("span", null, "TEER ", teerOf(form.noc)), ApplyKits.url(link) && /* @__PURE__ */ React.createElement("a", { href: link, target: "_blank", rel: "noreferrer" }, T("招聘页面", "Posting"), " ", /* @__PURE__ */ React.createElement(Icon, { name: "open", size: 14 }))), /* @__PURE__ */ React.createElement("div", { className: "acts" }, !isSent && /* @__PURE__ */ React.createElement(Btn, { variant: "primary", onClick: () => {
+    set("status", "applied");
+    updateJob({ status: "applied" });
+  } }, T("标记已投递", "Mark sent")), kit && /* @__PURE__ */ React.createElement("a", { className: "btn", href: kitHref(kit) }, T("打开投递材料包", "Open the Apply kit")))), /* @__PURE__ */ React.createElement("div", { className: "jt", role: "tablist" }, tabs.map(([k, l]) => /* @__PURE__ */ React.createElement("button", { type: "button", role: "tab", key: k, id: `jt-${k}`, "data-part": k, "aria-selected": shown === k, "aria-controls": `jp-${k}`, onClick: () => setPart(k) }, l))), hasCall && /* @__PURE__ */ React.createElement("div", { role: "tabpanel", id: "jp-call", "aria-labelledby": "jt-call", hidden: shown !== "call" }, job.notes && /* @__PURE__ */ React.createElement("section", { className: "sec" }, /* @__PURE__ */ React.createElement("h2", null, T("我的备注", "My notes")), /* @__PURE__ */ React.createElement("p", { className: "words" }, job.notes)), job.jdText && /* @__PURE__ */ React.createElement("section", { className: "sec" }, /* @__PURE__ */ React.createElement("h2", null, T("招聘启事写了什么", "What the posting says")), /* @__PURE__ */ React.createElement("p", { className: "words" }, job.jdText))), hasSent && /* @__PURE__ */ React.createElement("div", { role: "tabpanel", id: "jp-sent", "aria-labelledby": "jt-sent", hidden: shown !== "sent" }, /* @__PURE__ */ React.createElement("dl", { className: "sentlist" }, !isSent && job.hold && /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("dt", null, T("暂缓原因", "Why it waits")), /* @__PURE__ */ React.createElement("dd", null, String(job.hold))), !isSent && need && /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("dt", null, T("还差什么", "What it needs")), /* @__PURE__ */ React.createElement("dd", null, needName(need))), proof && /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("dt", null, T("回执", "Receipt")), /* @__PURE__ */ React.createElement("dd", null, proof)), version && /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("dt", null, T("简历版本", "Resume version")), /* @__PURE__ */ React.createElement("dd", null, version)), job.applyMethod && /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("dt", null, T("投递方式", "Apply method")), /* @__PURE__ */ React.createElement("dd", null, job.applyMethod)), link && /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("dt", null, T("链接", "Link")), /* @__PURE__ */ React.createElement("dd", null, ApplyKits.url(link) ? /* @__PURE__ */ React.createElement("a", { href: link, target: "_blank", rel: "noreferrer" }, link) : link)), kit && /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("dt", null, T("投递材料包", "Apply kit")), /* @__PURE__ */ React.createElement("dd", null, /* @__PURE__ */ React.createElement("a", { href: kitHref(kit) }, T("求职信和表格答案", "Cover letter and form answers")))))), /* @__PURE__ */ React.createElement("div", { role: "tabpanel", id: "jp-notes", "aria-labelledby": "jt-notes", hidden: shown !== "notes" }, /* @__PURE__ */ React.createElement("div", { className: "stack" }, /* @__PURE__ */ React.createElement("section", { className: "card", "aria-labelledby": "notes-h" }, /* @__PURE__ */ React.createElement("div", { className: "card-head" }, /* @__PURE__ */ React.createElement("h2", { id: "notes-h" }, T("我的备注", "My notes"))), /* @__PURE__ */ React.createElement(
     "textarea",
     {
       id: "det-notes",
@@ -3984,7 +4171,17 @@ function JobDetail({ region, job, resumeDb, formatting, glossary, library, jobs,
       onChange: (e) => set("notes", e.target.value),
       placeholder: T("招聘者姓名、沟通内容、未录用原因、面试感受…", "Recruiter names, conversation notes, reasons for a decision, interview impressions…")
     }
-  ), /* @__PURE__ */ React.createElement("div", { className: "form-acts" }, /* @__PURE__ */ React.createElement(Btn, { onClick: handleSaveNotes }, notesSaved ? T("已保存", "Saved") : T("保存备注", "Save notes")))), form.jdText && /* @__PURE__ */ React.createElement("details", { className: "fold jd-orig" }, /* @__PURE__ */ React.createElement("summary", null, T("原始职位描述", "Original job description")), /* @__PURE__ */ React.createElement("pre", { className: "sunken" }, form.jdText)), /* @__PURE__ */ React.createElement("div", { className: "sheet-foot" }, /* @__PURE__ */ React.createElement(Btn, { className: "btn-quiet", onClick: deleteJob }, T("删除这条投递", "Delete application")))));
+  ), /* @__PURE__ */ React.createElement("div", { className: "form-acts" }, /* @__PURE__ */ React.createElement(Btn, { onClick: handleSaveNotes }, notesSaved ? T("已保存", "Saved") : T("保存备注", "Save notes")))), !editing ? /* @__PURE__ */ React.createElement("section", { className: "sheet-facts", "aria-labelledby": "det-h" }, /* @__PURE__ */ React.createElement("div", { className: "card-head" }, /* @__PURE__ */ React.createElement("h2", { id: "det-h" }, T("详情", "Details")), /* @__PURE__ */ React.createElement(Btn, { onClick: () => {
+    openedWith.current = SafeMerge.snapshot(job);
+    setEditing(true);
+  } }, T("编辑详情", "Edit details"))), /* @__PURE__ */ React.createElement("dl", { className: "kv4" }, kv.filter(([, val]) => val && val !== dash && val !== `${dash} · ${dash}`).map(([k, val]) => /* @__PURE__ */ React.createElement("div", { key: k }, /* @__PURE__ */ React.createElement("dt", null, k), /* @__PURE__ */ React.createElement("dd", null, val))))) : /* @__PURE__ */ React.createElement("section", { className: "card", "aria-labelledby": "edit-h" }, /* @__PURE__ */ React.createElement("div", { className: "card-head" }, /* @__PURE__ */ React.createElement("h2", { id: "edit-h" }, T("编辑详情", "Edit details"))), /* @__PURE__ */ React.createElement(JobFields, { form, set, idPrefix: "ed" }), /* @__PURE__ */ React.createElement(Fld, { id: "ed-jd", label: T("职位描述", "Job description") }, /* @__PURE__ */ React.createElement("textarea", { id: "ed-jd", className: "jd-box mono", value: form.jdText || "", onChange: (e) => set("jdText", e.target.value) })), /* @__PURE__ */ React.createElement("div", { className: "form-acts" }, /* @__PURE__ */ React.createElement(Btn, { onClick: cancelEdit }, T("取消", "Cancel")), /* @__PURE__ */ React.createElement(Btn, { variant: "primary", onClick: handleSaveAll, disabled: saving }, saving ? T("保存中…", "Saving…") : T("保存更改", "Save changes")))), form.jdText && /* @__PURE__ */ React.createElement("details", { className: "fold jd-orig" }, /* @__PURE__ */ React.createElement("summary", null, T("原始职位描述", "Original job description")), /* @__PURE__ */ React.createElement("pre", { className: "sunken" }, form.jdText)), /* @__PURE__ */ React.createElement("div", { className: "sheet-foot" }, /* @__PURE__ */ React.createElement(Btn, { className: "btn-quiet", onClick: deleteJob }, T("删除这条投递", "Delete application"))))), /* @__PURE__ */ React.createElement("div", { role: "tabpanel", id: "jp-files", "aria-labelledby": "jt-files", hidden: shown !== "files" }, /* @__PURE__ */ React.createElement("div", { className: "stack" }, /* @__PURE__ */ React.createElement("div", { className: "slots-wrap" }, /* @__PURE__ */ React.createElement("div", { className: "card-head" }, /* @__PURE__ */ React.createElement("h2", null, T("这份申请的 PDF", "PDFs for this application")), /* @__PURE__ */ React.createElement("details", { className: "page-help" }, /* @__PURE__ */ React.createElement("summary", { "aria-label": T("怎么拿到 PDF", "How to get the PDFs") }, /* @__PURE__ */ React.createElement(Icon, { name: "info" })), /* @__PURE__ */ React.createElement("p", { className: "hint" }, T(
+    "从 Claude 拿 PDF：打开 Analysis 工具，粘贴提示词，下载生成的文件，再上传到这里。多数投递系统要分开上传简历和求职信；只要一个文件时（比如用邮件投递），求职信提示词已经让 Claude 做成两页：第一页简历，第二页求职信。文件保存在你仓库的 data/files/ 里，并缓存在这个浏览器中。",
+    "Get the PDF from Claude: turn on the Analysis tool, paste the prompt, download the file, upload it here. Most application portals take the resume and the cover letter as separate files; when one file is wanted (an email application, say), the cover-letter prompt already asks Claude for two pages, the resume first. Files are saved to data/files/ in your repo and cached in this browser."
+  )))), /* @__PURE__ */ React.createElement("div", { className: "slots" }, /* @__PURE__ */ React.createElement(PdfUploadField, { label: T("定制简历 · PDF", "Tailored resume · PDF"), pdfKey: `${region}:${job.id}:resume` }), /* @__PURE__ */ React.createElement(PdfUploadField, { label: T("求职信 · PDF", "Cover letter · PDF"), pdfKey: `${region}:${job.id}:cover` }))), /* @__PURE__ */ React.createElement(AiPromptSection, { resumeDb, job: form, formatting, glossary, tailoredResume: form.tailoredResume || "", library, region, onOpenProfile })))), /* @__PURE__ */ React.createElement("aside", { className: "job-side" }, /* @__PURE__ */ React.createElement("div", { className: `stamp${isSent ? "" : " off"}` }, /* @__PURE__ */ React.createElement("big", null, !isSent ? T("未投出", "Not sent") : proof ? T("已送达", "Received") : T("已投出", "Sent")), isSent && (stamp ? `${shortDay(stamp)} ${Book.timeOf(stamp)}` : T("没有记录日期", "No date recorded"))), proof && /* @__PURE__ */ React.createElement("p", { className: "proof-words" }, proof), /* @__PURE__ */ React.createElement("h2", null, T("进展", "Where it stands")), /* @__PURE__ */ React.createElement("div", { className: "where", role: "radiogroup", "aria-label": T("状态", "Status") }, STATUSES.map((st) => /* @__PURE__ */ React.createElement("button", { type: "button", role: "radio", key: st.id, "data-status-set": st.id, "aria-checked": form.status === st.id, onClick: () => {
+    if (form.status === st.id) return;
+    set("status", st.id);
+    updateJob({ status: st.id });
+  } }, stName(st)))), !!log.length && /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("h2", null, T("经过", "What happened")), /* @__PURE__ */ React.createElement("ul", { className: "log" }, log.map(([at, what], i) => /* @__PURE__ */ React.createElement("li", { key: i }, /* @__PURE__ */ React.createElement("span", null, shortDay(at), " ", Book.timeOf(at)), what)))))));
 }
 function anthropicText(data) {
   if (data && data.stop_reason === "refusal") throw new Error(T("模型拒绝了这个请求。", "The model refused this request."));
@@ -4569,7 +4766,7 @@ function DiagnosisTab({ diagnosis, setDiagnosis }) {
     /* @__PURE__ */ React.createElement(DiagList, { items: d.decisions, ...listOps("decisions"), label: T("新的一条决策", "A new decision"), placeholder: T("例：若 X 月前拿不到 Y，则转 Z", "e.g. If no Y by month X, switch to Z") })
   )));
 }
-function RegionApp({ region, tab, go, openJobId, setOpenJobId, trackerStatus, onCount, openSettings, sharedErr, sharedLoading, onRetryShared, desk, resumeDb, sections, updateSections, formatting, setFormatting, glossary, setGlossary, library, setLibrary, diagnosis, setDiagnosis }) {
+function RegionApp({ region, tab, go, openJobId, setOpenJobId, trackerStatus, forYou, onCount, openSettings, sharedErr, sharedLoading, onRetryShared, desk, resumeDb, sections, updateSections, formatting, setFormatting, glossary, setGlossary, library, setLibrary, diagnosis, setDiagnosis }) {
   const regionMeta = REGIONS.find((r) => r.id === region);
   const regionLabel = rName(regionMeta);
   const [jobs, setJobs] = useState([]);
@@ -4578,6 +4775,7 @@ function RegionApp({ region, tab, go, openJobId, setOpenJobId, trackerStatus, on
   const [loadErr, setLoadErr] = useState(null);
   const [attempt, setAttempt] = useState(0);
   const retryReadDone = useRef(null);
+  const [ghostFill, setGhostFill] = useState(0);
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
@@ -4623,26 +4821,23 @@ function RegionApp({ region, tab, go, openJobId, setOpenJobId, trackerStatus, on
   const tabMeta = TABS.find((t) => t.id === tab) || TABS[0];
   const shared = T("所有地区共用", "Shared by all regions");
   const eyebrow = tabMeta.scope === "region" ? regionLabel : shared;
-  if (tab === "ghost") return /* @__PURE__ */ React.createElement(GhostTab, { eyebrow });
-  if (tab === "apply") return /* @__PURE__ */ React.createElement(ApplyTab, { openSettings, desk, go });
+  if (tab === "ghost") return /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement(SubNav, { tab, go }), /* @__PURE__ */ React.createElement(OldSaved, { jobs, onFill: () => setGhostFill((n) => n + 1) }), /* @__PURE__ */ React.createElement(GhostTab, { key: ghostFill, eyebrow }));
+  if (tab === "apply") return /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement(SubNav, { tab, go }), /* @__PURE__ */ React.createElement(ApplyTab, { openSettings, desk, go }));
   if (tab === "about") return /* @__PURE__ */ React.createElement(AboutTab, { go, openSettings });
-  if (tab === "now") return /* @__PURE__ */ React.createElement(React.Fragment, null, loadErr && /* @__PURE__ */ React.createElement(ErrorCard, { title: T("没能读取地区申请", "Couldn’t read regional applications"), error: loadErr, onRetry: () => setAttempt((a) => a + 1), openSettings }), /* @__PURE__ */ React.createElement(NowTab, { region, jobs, desk, go, openSettings }));
+  const today = tab === "now" || tab === "tracker";
   if (loading) return /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement(PageHead, { eyebrow, title: T(tabMeta.zh, tabMeta.label) }), /* @__PURE__ */ React.createElement("div", { className: "card loading", "aria-busy": "true" }, /* @__PURE__ */ React.createElement("span", { className: "sr-only" }, T(`正在加载${regionLabel}的投递…`, `Loading ${regionLabel} applications…`)), /* @__PURE__ */ React.createElement("span", { className: "skel", style: { width: "40%" } }), /* @__PURE__ */ React.createElement("span", { className: "skel", style: { width: "85%" } }), /* @__PURE__ */ React.createElement("span", { className: "skel", style: { width: "70%" } })));
-  if (tabMeta.scope === "region" && loadErr) return /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement(PageHead, { eyebrow, title: T(tabMeta.zh, tabMeta.label) }), /* @__PURE__ */ React.createElement(ErrorCard, { title: T(`没能从 GitHub 读到${regionLabel}的投递`, `Couldn’t read your ${regionLabel} applications from GitHub`), error: loadErr, onRetry: () => setAttempt((a) => a + 1), openSettings }));
-  if (tabMeta.scope === "shared" && sharedLoading) return /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement(PageHead, { eyebrow, title: T(tabMeta.zh, tabMeta.label) }), /* @__PURE__ */ React.createElement("div", { className: "card loading", "aria-busy": "true" }, /* @__PURE__ */ React.createElement("span", { className: "sr-only" }, T("正在读取你的资料…", "Loading your profile…")), /* @__PURE__ */ React.createElement("span", { className: "skel", style: { width: "40%" } }), /* @__PURE__ */ React.createElement("span", { className: "skel", style: { width: "85%" } }), /* @__PURE__ */ React.createElement("span", { className: "skel", style: { width: "70%" } })));
-  if (tabMeta.scope === "shared" && sharedErr) return /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement(PageHead, { eyebrow, title: T(tabMeta.zh, tabMeta.label) }), /* @__PURE__ */ React.createElement(ErrorCard, { title: T("没能从 GitHub 读到你的资料", "Couldn’t read your profile from GitHub"), error: sharedErr, onRetry: onRetryShared, openSettings }));
-  const openJob = tab === "tracker" ? jobs.find((j) => j.id === openJobId) : null;
+  if ((tabMeta.scope === "region" || today) && loadErr) return /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement(PageHead, { eyebrow, title: T(tabMeta.zh, tabMeta.label) }), /* @__PURE__ */ React.createElement(ErrorCard, { title: T(`没能从 GitHub 读到${regionLabel}的投递`, `Couldn’t read your ${regionLabel} applications from GitHub`), error: loadErr, onRetry: () => setAttempt((a) => a + 1), openSettings }));
+  if (!today && tabMeta.scope === "shared" && sharedLoading) return /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement(PageHead, { eyebrow, title: T(tabMeta.zh, tabMeta.label) }), /* @__PURE__ */ React.createElement("div", { className: "card loading", "aria-busy": "true" }, /* @__PURE__ */ React.createElement("span", { className: "sr-only" }, T("正在读取你的资料…", "Loading your profile…")), /* @__PURE__ */ React.createElement("span", { className: "skel", style: { width: "40%" } }), /* @__PURE__ */ React.createElement("span", { className: "skel", style: { width: "85%" } }), /* @__PURE__ */ React.createElement("span", { className: "skel", style: { width: "70%" } })));
+  if (!today && tabMeta.scope === "shared" && sharedErr) return /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement(PageHead, { eyebrow, title: T(tabMeta.zh, tabMeta.label) }), /* @__PURE__ */ React.createElement(ErrorCard, { title: T("没能从 GitHub 读到你的资料", "Couldn’t read your profile from GitHub"), error: sharedErr, onRetry: onRetryShared, openSettings }));
+  const openJob = today ? jobs.find((j) => j.id === openJobId) : null;
   return /* @__PURE__ */ React.createElement(React.Fragment, null, tab === "addjob" && /* @__PURE__ */ React.createElement(AddJobTab, { resumeDb, formatting, glossary, library, jobs, setJobs, region, onSaved: (id) => {
     setFocusJob(id);
     go("tracker");
     window.dispatchEvent(new CustomEvent("jobapp:toast", { detail: T("已加入收藏", "Added to Saved") }));
-  }, onOpenProfile: () => go("profile") }), tab === "tracker" && /* @__PURE__ */ React.createElement(TrackerTab, { region, jobs, setJobs, resumeDb, formatting, initialStatus: trackerStatus, onAdd: () => go("addjob"), onOpen: (id) => setOpenJobId(id), focusJobId: focusJob, onFocused: () => setFocusJob(null), desk, go }), tab === "tracker" && openJob && /* @__PURE__ */ React.createElement("div", { className: "job-detail-sheet" }, /* @__PURE__ */ React.createElement(Dialog, { labelId: "job-sheet-title", wide: true, onClose: () => {
+  }, onOpenProfile: () => go("profile") }), /* @__PURE__ */ React.createElement(SubNav, { tab, go }), today && !openJob && /* @__PURE__ */ React.createElement(TodayTab, { region, jobs, setJobs, desk, go, resumeDb, formatting, initialStatus: trackerStatus, forYou, openSettings, onOpen: (id) => setOpenJobId(id), focusJobId: focusJob, onFocused: () => setFocusJob(null) }), openJob && /* @__PURE__ */ React.createElement(JobDetail, { key: openJob.id, kit: desk.kits.find((k) => k.jobRef?.region === region && String(k.jobRef.id) === String(openJob.id)), desk, region, job: openJob, resumeDb, formatting, glossary, library, jobs, setJobs, onBack: () => {
     setFocusJob(openJob.id);
     setOpenJobId(null);
-  } }, !DEMO && /* @__PURE__ */ React.createElement("div", { className: "sheet-save" }, /* @__PURE__ */ React.createElement(JobSaveStatus, { id: "job-sheet-save-status" })), /* @__PURE__ */ React.createElement(JobDetail, { kit: desk.kits.find((k) => k.jobRef?.region === region && String(k.jobRef.id) === String(openJob.id)), desk, region, job: openJob, resumeDb, formatting, glossary, library, jobs, setJobs, onBack: () => {
-    setFocusJob(openJob.id);
-    setOpenJobId(null);
-  }, onOpenProfile: () => go("profile") }))), tab === "profile" && /* @__PURE__ */ React.createElement(ProfileTab, { sections, updateSections, formatting, setFormatting, glossary, setGlossary, region, resumeDb }), tab === "diagnosis" && /* @__PURE__ */ React.createElement(DiagnosisTab, { diagnosis, setDiagnosis }), tab === "library" && /* @__PURE__ */ React.createElement(LibraryTab, { library, setLibrary, updateSections }), tab === "insights" && /* @__PURE__ */ React.createElement(InsightsTab, { desk, jobs, regionName: regionLabel, onWorking: () => go("tracker", { status: jobs.some((j) => j.status === "working") ? "working" : null }), onAdd: () => go("addjob") }), tab === "watchdog" && /* @__PURE__ */ React.createElement(WatchdogTab, { region, jobs, setJobs, resumeDb, onOpenKey: (opener) => openSettings(opener, "#set-key"), openSettings }));
+  }, onOpenProfile: () => go("profile") }), tab === "profile" && /* @__PURE__ */ React.createElement(ProfileTab, { sections, updateSections, formatting, setFormatting, glossary, setGlossary, region, resumeDb }), tab === "diagnosis" && /* @__PURE__ */ React.createElement(DiagnosisTab, { diagnosis, setDiagnosis }), tab === "library" && /* @__PURE__ */ React.createElement(LibraryTab, { library, setLibrary, updateSections }), tab === "insights" && /* @__PURE__ */ React.createElement(InsightsTab, { desk, jobs, regionName: regionLabel, onWorking: () => go("tracker", { status: jobs.some((j) => j.status === "working") ? "working" : null }), onAdd: () => go("addjob") }), tab === "watchdog" && /* @__PURE__ */ React.createElement(WatchdogTab, { region, jobs, setJobs, resumeDb, onOpenKey: (opener) => openSettings(opener, "#set-key"), openSettings }));
 }
 let ghostDraft = "";
 const GHOST_VERDICT = {
@@ -4735,10 +4930,6 @@ function App() {
     return () => observer.disconnect();
   }, []);
   useEffect(() => {
-    requestAnimationFrame(() => document.fonts.load('600 32px "Noto Serif SC Variable"').catch(() => {
-    }));
-  }, []);
-  useEffect(() => {
     const header = document.querySelector("#root header.topbar");
     const observer = new ResizeObserver(() => document.documentElement.style.setProperty("--header-height", `${header.getBoundingClientRect().height}px`));
     observer.observe(header);
@@ -4749,18 +4940,6 @@ function App() {
   const [route, setRoute] = useState(() => ({ tab: tabFromUrl(), hash: location.hash }));
   const tab = route.hash.startsWith("#apply/") ? "apply" : route.tab;
   const setTab = (value) => setRoute({ tab: value, hash: location.hash });
-  useEffect(() => {
-    const reveal = () => {
-      const links = document.querySelector(".nav-links"), active = links?.querySelector('[aria-current="page"]');
-      if (links && active && getComputedStyle(links).display === "flex") links.scrollLeft = active.offsetLeft - links.offsetLeft - 8;
-    };
-    const frame = requestAnimationFrame(reveal);
-    window.addEventListener("resize", reveal);
-    return () => {
-      cancelAnimationFrame(frame);
-      window.removeEventListener("resize", reveal);
-    };
-  }, [tab]);
   const [openJobId, setOpenJobId] = useState(null);
   const [trackerStatus, setTrackerStatus] = useState(null);
   const [jobCount, setJobCount] = useState(null);
@@ -4775,26 +4954,6 @@ function App() {
   const [saveErr, setSaveErr] = useState("");
   const [info, setInfo] = useState("");
   const gearRef = useRef(null);
-  const phoneMenuRef = useRef(null);
-  useEffect(() => {
-    const close = (e) => {
-      const d = phoneMenuRef.current;
-      if (d?.open && !d.contains(e.target)) d.open = false;
-    };
-    const escape2 = (e) => {
-      const d = phoneMenuRef.current;
-      if (e.key === "Escape" && d?.open) {
-        d.open = false;
-        d.querySelector("summary").focus();
-      }
-    };
-    document.addEventListener("pointerdown", close);
-    document.addEventListener("keydown", escape2);
-    return () => {
-      document.removeEventListener("pointerdown", close);
-      document.removeEventListener("keydown", escape2);
-    };
-  }, []);
   const latest = useRef({});
   useEffect(() => {
     document.getElementById("loading").style.display = "none";
@@ -4981,7 +5140,6 @@ function App() {
   };
   const openSettings = (opener, focus) => window.SuiteSettings?.open(focus === "#set-key" ? "ai" : focus === "appearance" ? "app" : focus ? "connection" : "app");
   const go = (t, opts = {}) => {
-    if (phoneMenuRef.current) phoneMenuRef.current.open = false;
     if (t !== tab || location.hash) {
       try {
         history.pushState(null, "", tabHref(t));
@@ -5014,14 +5172,18 @@ function App() {
     const h = document.querySelector("#main h1");
     if (h) h.focus();
   };
-  const navLink = (t) => /* @__PURE__ */ React.createElement("a", { key: t.id, href: tabHref(t.id), "aria-current": tab === t.id ? "page" : void 0, onClick: (e) => {
-    e.preventDefault();
-    go(t.id);
-  } }, /* @__PURE__ */ React.createElement("span", { className: "ico" }, /* @__PURE__ */ React.createElement(Icon, { name: t.icon, size: 16 })), /* @__PURE__ */ React.createElement("span", null, T(t.zh, t.label)), t.id === "tracker" && jobCount != null && /* @__PURE__ */ React.createElement("span", { className: "cnt" }, jobCount));
+  const PLACES = [["now", T("今天", "Today"), ["now", "tracker"]], ["addjob", T("找职位", "Find jobs"), ["addjob", "watchdog", "ghost"]], ["apply", T("材料", "Papers"), ["apply", "library", "profile", "diagnosis"]], ["insights", T("数字", "Numbers"), ["insights"]]];
+  const navLink = ([id, label, holds]) => {
+    const to = id === "now" ? "tracker" : id;
+    return /* @__PURE__ */ React.createElement("a", { key: id, "data-place": id, href: tabHref(to), "aria-current": holds.includes(tab) ? "page" : void 0, onClick: (e) => {
+      e.preventDefault();
+      go(to);
+    } }, label);
+  };
   return /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("a", { className: "skip", href: "#main", onClick: skip }, T("跳到内容", "Skip to content")), /* @__PURE__ */ React.createElement("header", { className: "topbar" }, /* @__PURE__ */ React.createElement("a", { className: "brand", href: tabHref("now"), "aria-label": T("ApplyLedger 首页", "ApplyLedger home"), onClick: (e) => {
     e.preventDefault();
     go("now");
-  } }, /* @__PURE__ */ React.createElement(BrandMark, null), /* @__PURE__ */ React.createElement("b", null, "ApplyLedger")), /* @__PURE__ */ React.createElement(HeaderMenu, { className: "region-menu", onOpen: readRegionCounts, label: rName(REGION_BY[region]) }, REGIONS.filter((r) => regionCounts[r.id] !== 0).map((r) => /* @__PURE__ */ React.createElement("button", { role: "menuitem", key: r.id, onClick: () => setRegion(r.id) }, rName(r), /* @__PURE__ */ React.createElement("span", null, regionCounts[r.id] ?? "…"))), REGIONS.some((r) => regionCounts[r.id] === 0) && /* @__PURE__ */ React.createElement("p", null, T("还没有申请", "No applications yet")), REGIONS.filter((r) => regionCounts[r.id] === 0).map((r) => /* @__PURE__ */ React.createElement("button", { role: "menuitem", key: r.id, onClick: () => setRegion(r.id) }, rName(r), /* @__PURE__ */ React.createElement("span", null, "0")))), /* @__PURE__ */ React.createElement("nav", { className: "desktop-nav", "aria-label": T("页面", "Sections") }, ["now", "tracker", "apply", "insights", "watchdog"].map((id) => navLink(TABS.find((t) => t.id === id))), /* @__PURE__ */ React.createElement(HeaderMenu, { label: T("更多", "More") }, ["profile", "library", "diagnosis", "ghost"].map((id) => /* @__PURE__ */ React.createElement("button", { key: id, role: "menuitem", onClick: () => go(id) }, T(TABS.find((t) => t.id === id).zh, TABS.find((t) => t.id === id).label))))), DEMO ? /* @__PURE__ */ React.createElement("div", { id: "job-save-status", className: "demo-save" }, T("示例", "Demo")) : /* @__PURE__ */ React.createElement(JobSaveStatus, { loading: !loaded || sharedLoading || desk.loading }), /* @__PURE__ */ React.createElement("span", { "data-settings-slot": "" }, /* @__PURE__ */ React.createElement("button", { type: "button", className: "btn btn-ghost btn-icon suite-gear", id: "nl-settings-button", onClick: (e) => openSettings(e.currentTarget), ref: (node) => {
+  } }, /* @__PURE__ */ React.createElement(BrandMark, null), /* @__PURE__ */ React.createElement("b", null, "ApplyLedger")), /* @__PURE__ */ React.createElement("nav", { className: "desktop-nav", "aria-label": T("页面", "Sections") }, PLACES.map(navLink)), DEMO ? /* @__PURE__ */ React.createElement("div", { id: "job-save-status", className: "demo-save" }, T("示例", "Demo")) : /* @__PURE__ */ React.createElement(JobSaveStatus, { loading: !loaded || sharedLoading || desk.loading }), /* @__PURE__ */ React.createElement(HeaderMenu, { className: "region-menu", onOpen: readRegionCounts, label: rName(REGION_BY[region]) }, REGIONS.filter((r) => regionCounts[r.id] !== 0).map((r) => /* @__PURE__ */ React.createElement("button", { role: "menuitem", key: r.id, onClick: () => setRegion(r.id) }, rName(r), /* @__PURE__ */ React.createElement("span", null, regionCounts[r.id] ?? "…"))), REGIONS.some((r) => regionCounts[r.id] === 0) && /* @__PURE__ */ React.createElement("p", null, T("还没有申请", "No applications yet")), REGIONS.filter((r) => regionCounts[r.id] === 0).map((r) => /* @__PURE__ */ React.createElement("button", { role: "menuitem", key: r.id, onClick: () => setRegion(r.id) }, rName(r), /* @__PURE__ */ React.createElement("span", null, "0")))), /* @__PURE__ */ React.createElement("span", { "data-settings-slot": "" }, /* @__PURE__ */ React.createElement("button", { type: "button", className: "btn btn-ghost btn-icon suite-gear", id: "nl-settings-button", onClick: (e) => openSettings(e.currentTarget), ref: (node) => {
     gearRef.current = node;
     if (node) window.SuiteHeaderEntry?.mount(node);
   }, "aria-haspopup": "dialog", "aria-label": "Settings / 设置", "aria-keyshortcuts": "Meta+, Control+,", title: "Settings / 设置 (⌘,)" }, GEAR))), DEMO && demoNotice && /* @__PURE__ */ React.createElement("div", { className: "demo-notice" }, /* @__PURE__ */ React.createElement("span", null, T("虚构示例，不会保存", "Fictional sample · not saved")), /* @__PURE__ */ React.createElement("button", { onClick: () => go("about") }, T("了解原理", "How it works")), /* @__PURE__ */ React.createElement("button", { className: "dismiss-demo", "aria-label": T("关闭示例说明", "Dismiss sample notice"), onClick: () => {
@@ -5030,7 +5192,7 @@ function App() {
       localStorage.setItem("jobapp:demo-notice-dismissed", "1");
     } catch {
     }
-  } }, /* @__PURE__ */ React.createElement(Icon, { name: "x", size: 14 }))), /* @__PURE__ */ React.createElement("span", { className: "font-probe", "aria-hidden": "true" }, "."), /* @__PURE__ */ React.createElement("nav", { className: "bottom-nav", "aria-label": T("页面", "Sections") }, ["now", "tracker", "apply"].map((id) => navLink(TABS.find((t) => t.id === id))), /* @__PURE__ */ React.createElement(HeaderMenu, { className: "bottom-more", label: T("更多", "More") }, ["insights", "watchdog", "profile", "library", "diagnosis", "ghost"].map((id) => /* @__PURE__ */ React.createElement("button", { key: id, role: "menuitem", onClick: () => go(id) }, T(TABS.find((t) => t.id === id).zh, TABS.find((t) => t.id === id).label))))), /* @__PURE__ */ React.createElement("div", { className: "shell" }, /* @__PURE__ */ React.createElement("main", { id: "main", className: "main" }, /* @__PURE__ */ React.createElement("div", { className: "main-in" }, /* @__PURE__ */ React.createElement("div", { className: "mobile-region", hidden: true }, /* @__PURE__ */ React.createElement("label", { htmlFor: "phone-region", className: "sr-only" }, T("地区", "Region")), /* @__PURE__ */ React.createElement("select", { id: "phone-region", value: region, onChange: (e) => setRegion(e.target.value) }, REGIONS.map((r) => /* @__PURE__ */ React.createElement("option", { key: r.id, value: r.id }, rName(r))))), !ghOk && !DEMO && /* @__PURE__ */ React.createElement("section", { className: "card connect", "aria-labelledby": "connect-h" }, /* @__PURE__ */ React.createElement("h1", { id: "connect-h", tabIndex: -1 }, T("连接你的私有数据仓库", "Connect your private data repo")), /* @__PURE__ */ React.createElement("p", null, T("ApplyLedger 把你的投递存在你自己的 GitHub 私有仓库里。连接之前，在这里添加的东西都不会保存。", "ApplyLedger keeps your applications in a private GitHub repo you own. Until you connect one, nothing you add here is saved.")), /* @__PURE__ */ React.createElement("div", { className: "acts" }, /* @__PURE__ */ React.createElement(Btn, { variant: "primary", onClick: (e) => openSettings(e.currentTarget, "#set-repo") }, T("连接…", "Connect…")), /* @__PURE__ */ React.createElement("a", { href: "?demo=1" }, T("先看演示", "Try the demo")))), loaded && (ghOk || DEMO || tab !== "now") && /* @__PURE__ */ React.createElement(
+  } }, /* @__PURE__ */ React.createElement(Icon, { name: "x", size: 14 }))), /* @__PURE__ */ React.createElement("nav", { className: "bottom-nav", "aria-label": T("页面", "Sections") }, PLACES.map(navLink)), /* @__PURE__ */ React.createElement("div", { className: "shell" }, /* @__PURE__ */ React.createElement("main", { id: "main", className: "main" }, /* @__PURE__ */ React.createElement("div", { className: "main-in" }, /* @__PURE__ */ React.createElement("div", { className: "mobile-region", hidden: true }, /* @__PURE__ */ React.createElement("label", { htmlFor: "phone-region", className: "sr-only" }, T("地区", "Region")), /* @__PURE__ */ React.createElement("select", { id: "phone-region", value: region, onChange: (e) => setRegion(e.target.value) }, REGIONS.map((r) => /* @__PURE__ */ React.createElement("option", { key: r.id, value: r.id }, rName(r))))), !ghOk && !DEMO && /* @__PURE__ */ React.createElement("section", { className: "card connect", "aria-labelledby": "connect-h" }, /* @__PURE__ */ React.createElement("h1", { id: "connect-h", tabIndex: -1 }, T("连接你的私有数据仓库", "Connect your private data repo")), /* @__PURE__ */ React.createElement("p", null, T("ApplyLedger 把你的投递存在你自己的 GitHub 私有仓库里。连接之前，在这里添加的东西都不会保存。", "ApplyLedger keeps your applications in a private GitHub repo you own. Until you connect one, nothing you add here is saved.")), /* @__PURE__ */ React.createElement("div", { className: "acts" }, /* @__PURE__ */ React.createElement(Btn, { variant: "primary", onClick: (e) => openSettings(e.currentTarget, "#set-repo") }, T("连接…", "Connect…")), /* @__PURE__ */ React.createElement("a", { href: "?demo=1" }, T("先看演示", "Try the demo")))), loaded && (ghOk || DEMO || tab !== "now") && /* @__PURE__ */ React.createElement(
     RegionApp,
     {
       key: `${region}:${connGen}`,
@@ -5041,6 +5203,7 @@ function App() {
       openJobId,
       setOpenJobId,
       trackerStatus,
+      forYou: route.hash === "#foryou",
       onCount: setJobCount,
       openSettings,
       sharedErr,

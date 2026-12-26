@@ -111,116 +111,6 @@ function useListMovement(selector,signature) {
 function ShortcutsHelp({kind}) {
   return <details className="keyboard-help"><summary>{T('快捷键','Keyboard shortcuts')} <kbd>?</kbd></summary><p>{kind==='kit'?T('J / K 切换答案，C 复制，空格勾选步骤，G 然后 N 返回现在。','J / K move between answers, C copies, Space checks a step, G then N opens Now.'):T('J / K 切换申请，Enter 打开，D 完成，H 明天再办。','J / K move between applications, Enter opens, D finishes, H hides until tomorrow.')}</p></details>;
 }
-function NowTab({jobs,region,desk,go,openSettings}) {
-  const [snoozed,setSnoozed]=useState(()=>{try{return JSON.parse(localStorage.getItem('jobapp:snoozed')||'{}');}catch{return {};}});
-  const [undo,setUndo]=useState(null),[leaving,setLeaving]=useState('');
-  const rows=Ledger.entries(jobs,desk.kits,desk.progress,region);
-  const preparedThisWeek=desk.kits.filter(k=>{return Ledger.inPeriod(k.preparedAt||k.handoff?.updatedAt,'week');}).length;
-  const yours=rows.filter(r=>r.state==='yours'&&!(snoozed[r.kit.id]>Date.now()));
-  useListMovement('[data-handoff]',yours.map(r=>r.id).join(','));
-  const coming=rows.filter(r=>r.state==='ready');
-  const talking=rows.filter(r=>['talking','offer'].includes(r.state));
-  const sent=rows.filter(r=>r.sentAt||r.job?.status==='applied');
-  const waiting=rows.filter(r=>['sent','quiet'].includes(r.state));
-  const old=jobs.filter(j=>j.status==='interested'&&Ledger.age(j.dateAdded)>30);
-  const open=row=>{if(row.kit)location.hash=kitHref(row.kit,Ledger.openSteps(row.kit,row.record)[0]?.id);else go('tracker',{openJobId:row.job.id});};
-  const hide=row=>{const tomorrow=new Date();tomorrow.setHours(24,0,0,0);const next={...snoozed,[row.kit.id]:tomorrow.getTime()};setSnoozed(next);try{localStorage.setItem('jobapp:snoozed',JSON.stringify(next));}catch{}};
-  const done=async row=>{
-    if(leaving||desk.busy)return;
-    const step=Ledger.openSteps(row.kit,row.record)[0];if(!step)return;
-    setLeaving(row.id);
-    await new Promise(resolve=>setTimeout(resolve,matchMedia('(prefers-reduced-motion:reduce)').matches?60:180));
-    const ok=await desk.update(row.kit.id,r=>({...r,handoffDone:{...r.handoffDone,[step.id]:new Date().toISOString()}}));
-    setLeaving('');if(ok)setUndo({id:row.kit.id,step:step.id});
-  };
-  useEffect(()=>{if(!undo)return;const timer=setTimeout(()=>setUndo(null),6000);return()=>clearTimeout(timer);},[undo]);
-  const keys=e=>{
-    if(!Appearance.shortcutsOn()||e.target.closest('input,textarea,select,[contenteditable="true"]'))return;
-    const buttons=[...e.currentTarget.querySelectorAll('[data-handoff-open]')],index=buttons.indexOf(document.activeElement);
-    if(['j','k'].includes(e.key.toLowerCase())){e.preventDefault();buttons[(index+(e.key.toLowerCase()==='j'?1:-1)+buttons.length)%buttons.length]?.focus();}
-    if(e.key==='d'&&index>=0){e.preventDefault();done(yours[index]);}
-    if(e.key==='h'&&index>=0){e.preventDefault();hide(yours[index]);}
-    if(e.key==='?'){e.preventDefault();const d=e.currentTarget.querySelector('.keyboard-help');if(d){e.currentTarget.querySelector('.activity-panel').open=true;d.open=!d.open;}}
-  };
-  useEffect(()=>{document.addEventListener('keydown',keys);return()=>document.removeEventListener('keydown',keys);});
-  const today=localISO(new Date());
-  const compact=row=>{
-    const note=(row.record?.outcomeNote||row.job?.notes||stateName(row.state)).split(/\n|\s[—–]\s/)[0];
-    const deadline=row.kit?.deadline||row.job?.applicationDeadline;
-    const when=deadline?T('截止 ','Closes ')+ledgerDate(deadline):row.kit?.applyDate?T('计划 ','Planned ')+ledgerDate(row.kit.applyDate):T('截止日未注明','Deadline not listed');
-    return <li key={row.id} className="compact-row" data-entry="row"><button className="row-link" onClick={()=>open(row)}><span className="row-main"><b>{row.role}</b><i>{row.company}</i></span><span className="row-sub">{row.state==='offer'?<><Icon name="check" size={12}/> {stateName('offer')}</>:row.state==='talking'?note:<>{when} · {row.kit?T('材料齐全','Kit ready'):T('尚无材料包','No kit yet')}</>}</span></button></li>;
-  };
-  const waitingSummary=<><h2>{T('已投递，等回复','Sent and waiting')} <span className="waiting-head-count">{waiting.length}</span></h2><AgeStrip rows={waiting} onOpen={()=>go('tracker',{status:'applied'})}/></>;
-  const empty=!jobs.length&&!desk.kits.length&&!desk.loading;
-  return <div className="now-view">
-    <div className={`now-desk${yours.length?' has-slips':''}`}><div className="now-desk-main">
-      <div className="now-heading"><h1 tabIndex={-1}>{empty?T('还没有申请','Nothing here yet'):yours.length?T(`有 ${yours.length} 件事等你处理`,`${yours.length} ${yours.length===1?'thing needs':'things need'} you`):T('现在没有要你处理的事','Nothing needs you right now')}</h1></div>
-      {empty&&!desk.error&&<div className="empty-account"><Btn variant="primary" onClick={()=>go('addjob')}>{T('添加职位','Add job')}</Btn><a className="btn" href="?demo=1">{T('看看示例','Try the demo')}</a></div>}
-      <section className="handoffs"><h2 className="sr-only">{T('轮到你','Your turn')}</h2><DeskError desk={desk} openSettings={openSettings}/>
-      {desk.loading?<DeskSkeleton/>:yours.length?<ul className="slip-list">{yours.map(row=>{const step=Ledger.openSteps(row.kit,row.record)[0],left=row.kit.deadline?ApplyKits.days(row.kit.deadline,today):null;return <li key={row.id} className={`slip${leaving===row.id?' leaving':''}`} data-entry="row" data-handoff={row.kit.id}>
-        <span className="slip-flag">{T('轮到你','Your turn')}</span>
-        {left!=null&&left>=0&&<span className="slip-due"><b>{left}</b><span>{left===1?T('天后截止','day left'):T('天后截止','days left')}</span></span>}
-        <div className="slip-text"><b className="slip-step"><mark title={kitLabel(step.text)}>{kitLabel(step.text)}</mark></b><span className="slip-meta" title={`${row.role} · ${row.company}`}>{row.role} · {row.company} · <span className="nowrap">{row.kit.deadline?<>{T('截止 ','Closes ')}{ledgerDate(row.kit.deadline)}</>:T('截止日未注明','Deadline not listed')}</span></span></div>
-        <a className="btn btn-primary" data-handoff-open={row.kit.id} href={kitHref(row.kit,step.id)} aria-label={T(`打开这一步：${kitLabel(step.text)}`,`Open at this step: ${kitLabel(step.text)}`)}>{T('打开','Open')}<Icon name="chevron" size={14}/></a>
-        <details className="row-actions"><summary aria-label={T('这份申请的更多操作','More actions for this application')}><Icon name="dots"/></summary><div>{row.kit.deadline&&<p>{T('截止 ','Closes ')}{ledgerDate(row.kit.deadline)}</p>}<button disabled={desk.busy} onClick={()=>done(row)}>{T('完成','Done')}</button><button onClick={()=>hide(row)}>{T('明天再办','Not today')}</button></div></details>
-      </li>;})}</ul>:!desk.error&&!empty&&<p className="quiet-line">{T('没有待处理的步骤','No steps waiting on you')}</p>}</section>
-    </div><DeskArt waiting={yours.length>0}/></div>
-    <div className="now-ledger">{!!coming.length&&<section className="ledger-sheet"><div className="section-line"><h2>{T('近期投递','Coming up')}</h2></div><ul className="compact-list">{coming.map(compact)}</ul></section>}
-      {!!talking.length&&<section className="ledger-sheet"><div className="section-line"><h2>{T('沟通中','Talking')}</h2></div><ul className="compact-list">{talking.map(compact)}</ul></section>}
-      {(!!waiting.length||!!jobs.length)&&<aside className="ledger-sheet waiting-panel waiting-desktop">{waitingSummary}</aside>}
-    </div>
-    <details className="activity-panel"><summary>{T('投递动态','Activity')}<Icon name="down" size={14}/></summary><aside className="activity-content"><div className="waiting-panel waiting-mobile">{waitingSummary}</div>
-      <div className="week-line"><h3>{T('本周','This week')}</h3><p>{T(`已投 ${sent.filter(r=>Ledger.inPeriod(r.sentAt,'week')).length} 份 · 备好 ${preparedThisWeek} 份材料`,`${sent.filter(r=>Ledger.inPeriod(r.sentAt,'week')).length} sent · ${preparedThisWeek} kits prepared`)}</p></div>
-      <div className="saved-health"><h3>{T('收藏清单','Saved list')}</h3><p>{old.length?T(`${old.length} 条收藏超过 30 天`,`${old.length} saved over 30 days ago`):T('收藏都在 30 天以内','All saved within 30 days')}</p>{!!old.length&&<button className="btn" onClick={()=>{prefillGhost(old);go('ghost');}}>{T('检查收藏','Check saved rows')}<Icon name="chevron" size={14}/></button>}</div><ShortcutsHelp/>
-    </aside></details>
-    {undo&&<div className="desk-undo" role="status">{T('步骤已完成','Step finished')}<button className="btn" onClick={()=>{desk.update(undo.id,r=>({...r,handoffDone:{...r.handoffDone,[undo.step]:null}}));setUndo(null);}}>{T('撤销','Undo')}</button></div>}
-  </div>;
-}
-
-// The desk still life beside the Now heading. It is drawn here (no image file) so it takes the desk colour of every
-// palette and theme; it shows the state the heading states: a paper waiting with its flag, or a cleared desk.
-function DeskArt({waiting}) {
-  return <svg className="desk-art" viewBox="0 0 560 320" aria-hidden="true" focusable="false">
-    <defs>
-      <filter id="desk-shadow" x="-20%" y="-20%" width="150%" height="160%"><feDropShadow dx="7" dy="10" stdDeviation="7" floodColor="#03070d" floodOpacity=".5"/></filter>
-      <filter id="desk-shadow-sm" x="-30%" y="-30%" width="170%" height="180%"><feDropShadow dx="3" dy="4" stdDeviation="2.5" floodColor="#03070d" floodOpacity=".45"/></filter>
-      <linearGradient id="desk-tea" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#d9a04a"/><stop offset="1" stopColor="#b97a26"/></linearGradient>
-      <linearGradient id="desk-pen" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#2f7d86"/><stop offset=".55" stopColor="#1f5c63"/><stop offset="1" stopColor="#174a50"/></linearGradient>
-    </defs>
-    {waiting?<>
-      <g filter="url(#desk-shadow)" transform="rotate(-5 250 165)">
-        <rect className="art-paper" x="150" y="28" width="204" height="268" rx="3"/>
-        <g className="art-rule"><path d="M176 64h112M176 86h152M176 104h152M176 122h140M176 140h152M176 158h96"/><path d="M176 196h152M176 214h152M176 232h118"/></g>
-        <path className="art-sign" d="M176 268h108"/>
-        <path className="art-cross" d="m180 252 8 8m0-8-8 8"/>
-        <g filter="url(#desk-shadow-sm)"><path className="art-flag" d="M300 250h78a3 3 0 0 1 3 3v14a3 3 0 0 1-3 3h-78l-10-10z"/></g>
-      </g>
-      <g filter="url(#desk-shadow)" transform="rotate(38 448 190)">
-        <rect x="372" y="182" width="150" height="16" rx="8" fill="url(#desk-pen)"/>
-        <rect className="art-steel" x="402" y="181" width="7" height="18" rx="1.5"/>
-        <path className="art-steel" d="M372 183.5 348 190l24 6.500z"/>
-        <path d="M352 190h18" stroke="#1b2a3a" strokeWidth="1.2" fill="none"/>
-      </g>
-      <g filter="url(#desk-shadow)" transform="rotate(-24 452 262)"><rect x="412" y="254" width="78" height="17" rx="8.500" fill="url(#desk-pen)"/><rect className="art-steel" x="474" y="250" width="3.500" height="25" rx="1.750"/></g>
-    </>:<>
-      <g filter="url(#desk-shadow)" transform="rotate(-3 250 165)">
-        <path className="art-folder-back" d="M146 40h74l12 14h126a4 4 0 0 1 4 4v230a4 4 0 0 1-4 4H146a4 4 0 0 1-4-4V44a4 4 0 0 1 4-4z"/>
-        <rect className="art-paper" x="142" y="62" width="220" height="230" rx="4"/>
-        <path className="art-rule" d="M170 100h92M170 118h56"/>
-      </g>
-      <g filter="url(#desk-shadow)" transform="rotate(-3 392 170)">
-        <rect x="384" y="78" width="17" height="186" rx="8.500" fill="url(#desk-pen)"/>
-        <rect className="art-steel" x="383" y="138" width="19" height="6" rx="1.500"/>
-        <rect className="art-steel" x="399" y="86" width="3.500" height="44" rx="1.750"/>
-      </g>
-      <g filter="url(#desk-shadow)"><circle className="art-glass" cx="478" cy="232" r="26"/><circle className="art-water" cx="478" cy="232" r="19"/>
-        <path className="art-leaf" d="M478 232c-4-22 4-40 20-52 4 20-2 40-20 52z"/><path className="art-leaf art-leaf-2" d="M478 232c-18-8-30-22-32-42 18 4 30 18 32 42z"/><path d="M478 232c2-18 8-34 20-52M478 232c-8-16-18-30-32-42" stroke="#2c5a44" strokeWidth="1.2" fill="none"/></g>
-    </>}
-    <g filter="url(#desk-shadow)"><circle className="art-saucer" cx="66" cy="84" r="48"/><rect className="art-cup" x="14" y="38" width="30" height="15" rx="7.500" transform="rotate(42 29 45)"/><circle className="art-cup" cx="66" cy="84" r="34"/><circle cx="66" cy="84" r="27.500" fill="url(#desk-tea)"/><path d="M47 77a21 21 0 0 1 23-13" stroke="#f2c97a" strokeWidth="3" strokeLinecap="round" fill="none" opacity=".7"/></g>
-    <g className="art-clip" filter="url(#desk-shadow-sm)"><path d="M70 196v34a9 9 0 0 0 18 0v-40a6 6 0 0 0-12 0v36" transform="rotate(-28 79 214)"/><path d="M108 236v30a8 8 0 0 0 16 0v-36a5.500 5.500 0 0 0-11 0v32" transform="rotate(34 116 252)"/></g>
-  </svg>;
-}
-
 let ghostAddedDates=false,ghostMissingLinks=0;
 function prefillGhost(jobs) {
   ghostAddedDates=true;
@@ -242,16 +132,6 @@ function HeaderMenu({label,children,className='',onOpen}) {
     if(e.key.length===1&&!e.ctrlKey&&!e.metaKey){search.current=Date.now()-lastKey.current<700?search.current+e.key:e.key;lastKey.current=Date.now();items.find(n=>n.textContent.trim().toLowerCase().startsWith(search.current.toLowerCase()))?.focus();}
   }}><summary>{label}<Icon name="down" size={14}/></summary><div className="header-menu-items" role="menu" onClick={e=>{if(e.target.closest('[role="menuitem"]')){ref.current.open=false;ref.current.querySelector('summary').focus();}}}>{children}</div></details>;
 }
-function AgeStrip({rows,onOpen}) {
-  const seen=new Map(),quiet=rows.filter(r=>Ledger.age(r.sentAt)>=21),undated=rows.filter(r=>Ledger.age(r.sentAt)==null);
-  const points=rows.filter(r=>Ledger.age(r.sentAt)!=null).map(row=>{
-    const days=Ledger.age(row.sentAt),bucket=Math.min(21,days),index=seen.get(bucket)||0;seen.set(bucket,index+1);
-    return {row,days,x:days>=21?286+(index%5)*12:8+days*12,line:days>=21?Math.floor(index/5):index};
-  });
-  const lines=Math.max(1,...points.map(p=>p.line+1)),height=Math.max(72,(lines+1)*12);
-  return <button className="age-strip-button" onClick={onOpen} aria-label={T('查看已投递的申请','View sent applications')}><svg className="age-strip" viewBox={`0 0 350 ${height}`} role="img" aria-label={T(`按投递日期排列的 ${points.length} 份申请`,`${points.length} applications arranged by send date`)}><path d={`M8 ${height-1}H266M278 8V${height-1}H342`} fill="none" stroke="currentColor" opacity=".3"/>{points.map(({row,days,x,line})=><circle key={row.id} cx={x} cy={height-12-line*12} r="4" fill="currentColor"><title>{row.company} · {days} {T('天','days')}</title></circle>)}</svg><span className="age-labels"><span>{T('今天','Today')}</span><span>{T('21 天','21 days')}</span><span>{T('未回复','No reply')} {quiet.length}</span></span>{!!undated.length&&<span className="undated-sends"><span>{T(`${undated.length} 份没有记录投递日期`,`${undated.length} ${undated.length===1?'has':'have'} no recorded send date`)}</span></span>}</button>;
-}
-
 function AboutTab({go,openSettings}) {
   const code=path=>`https://github.com/NickkkLian/Job-Tracker/blob/main/${path}`;
   const labels=[T('职位提醒','Job alert'),T('筛选','Triage'),T('投递材料包','Apply kit'),T('轮到你','Your turn'),T('已投递','Sent'),T('回复或未回复','Reply or no reply')];

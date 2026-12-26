@@ -261,22 +261,10 @@ label{font-size:var(--text-sm)}
 .toolbar input[type=search]{min-width:0;flex:1 1 14rem}
 .toolbar select{flex:0 1 auto}
 .toolbar .showing{font:var(--weight-regular) var(--text-xs)/1 var(--font-mono);color:var(--text-3);margin-left:auto;white-space:nowrap}
-.filters{display:flex;flex-wrap:wrap;gap:var(--space-1);margin-bottom:var(--space-5)}
-.filters button{height:calc(26 * var(--suite-px, 1px));padding:0 var(--space-3);border-radius:var(--radius-full);border:calc(1 * var(--suite-px, 1px)) solid var(--border);background:var(--surface);
-  font-size:var(--text-xs);color:var(--text-2);white-space:nowrap;display:inline-flex;align-items:center;gap:var(--space-1);
-  transition:background-color var(--dur-fast) var(--ease-out),transform var(--dur-fast) var(--ease-out)}
-.filters button b{font:var(--weight-regular) var(--text-2xs)/1 var(--font-mono);color:var(--text-3);font-variant-numeric:tabular-nums}
-.filters button[aria-pressed="true"]{background:var(--accent-tint);border-color:var(--accent-text);color:var(--accent-tint-text)}
-.filters button[aria-pressed="true"] b{color:var(--accent-tint-text)}
-.filters button:active{transform:scale(var(--press-scale))}
-@media (hover:hover) and (pointer:fine){.filters button:hover{background:var(--surface-hover)}.filters button[aria-pressed="true"]:hover{background:var(--accent-tint)}}
-@media (prefers-reduced-motion:reduce){.filters button:active{transform:none;background:var(--neutral-tint)}}
-@media (pointer:coarse){.filters button{height:var(--touch-min)}}
-.tier-group + .tier-group{margin-top:var(--space-5)}
-.tier-group > h2{margin:0 0 var(--space-2);display:flex;gap:var(--space-2);align-items:baseline}
+
 /* line-height 1: the mono count sits on the heading's baseline without setting the line's height, so a fallback font
    with other metrics (offline, before the web fonts load) does not make each tier heading calc(1 * var(--suite-px, 1px)) taller */
-.tier-group > h2 .n{font-family:var(--font-mono);letter-spacing:0;line-height:1}
+
 .jobs{container-type:inline-size;border:calc(1 * var(--suite-px, 1px)) solid var(--border);border-radius:var(--radius-md);background:var(--paper);box-shadow:var(--shadow-1);overflow:hidden}
 .job{display:grid;grid-template-columns:minmax(0,1fr) auto auto auto;gap:var(--space-1) var(--space-4);align-items:center;
   padding:var(--space-2) var(--space-3) var(--space-2) var(--space-4);border-top:calc(1 * var(--suite-px, 1px)) solid var(--hairline);min-height:calc(56 * var(--suite-px, 1px))}
@@ -293,27 +281,11 @@ label{font-size:var(--text-sm)}
   .job{grid-template-columns:minmax(0,1fr) auto;padding:var(--space-3)}
   .job-open{grid-column:1 / -1}
   .job-dates{grid-column:1 / -1;grid-row:2;justify-items:start}
-  .job .status-field{grid-row:3;justify-self:start}
+  
   .job .btn-quiet{grid-row:3}
 }
 
 /* the status field: a status label that is also the control that changes it (a native select dressed as a tag) */
-.status-field{position:relative;display:inline-flex;align-items:center;flex:none}
-.status-field::before{content:"";position:absolute;left:calc(10 * var(--suite-px, 1px));top:50%;width:calc(6 * var(--suite-px, 1px));height:calc(6 * var(--suite-px, 1px));margin-top:calc(-3 * var(--suite-px, 1px));border-radius:50%;background:currentColor;pointer-events:none}
-.status-field select{appearance:none;-webkit-appearance:none;min-height:calc(28 * var(--suite-px, 1px));height:calc(28 * var(--suite-px, 1px));padding:0 calc(28 * var(--suite-px, 1px)) 0 calc(22 * var(--suite-px, 1px));border-radius:var(--radius-full);
-  border:calc(1 * var(--suite-px, 1px)) solid var(--border-input);font-size:var(--text-xs);font-weight:var(--weight-medium);background:transparent;color:inherit;cursor:pointer;max-width:100%}
-.status-field select:focus{box-shadow:none;border-color:var(--border-input)}
-.status-field .chev{position:absolute;right:calc(9 * var(--suite-px, 1px));top:50%;margin-top:calc(-6 * var(--suite-px, 1px));width:calc(12 * var(--suite-px, 1px));height:calc(12 * var(--suite-px, 1px));pointer-events:none}
-.status-field{border-radius:var(--radius-full);color:var(--neutral-tint-text);background:var(--neutral-tint)}
-.status-field[data-status="interested"]{background:transparent;color:var(--text-2)}
-.status-field[data-status="interested"]::before{background:transparent;border:calc(1 * var(--suite-px, 1px)) solid currentColor;width:calc(6 * var(--suite-px, 1px));height:calc(6 * var(--suite-px, 1px))}
-.status-field[data-status="interested"] select{border-style:dashed}
-.status-field[data-status="applied"]{background:var(--info-tint);color:var(--info-tint-text)}
-.status-field[data-status="interviewing"]{background:var(--warning-tint);color:var(--warning-tint-text)}
-.status-field[data-status="offered"],.status-field[data-status="working"]{background:var(--success-tint);color:var(--success-tint-text)}
-.status-field[data-status="offered"]::before,.status-field[data-status="working"]::before{content:"✓";background:none;width:auto;height:auto;margin-top:-.62em;font-size:calc(12 * var(--suite-px, 1px));font-weight:700;line-height:1.2}
-.status-field option{color:var(--text);background:var(--surface)}
-@media (pointer:coarse){.status-field select{min-height:var(--touch-min);height:var(--touch-min)}}
 
 /* ===== signature panel (Insights): the CEC hours ledger ===== */
 .plate{background:var(--band);color:var(--on-band);padding:var(--space-6) var(--gutter) var(--space-5);border-bottom:calc(1 * var(--suite-px, 1px)) solid var(--band-line);
