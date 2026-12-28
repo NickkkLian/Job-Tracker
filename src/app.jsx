@@ -572,6 +572,13 @@ const tierMeta = id => TIERS.find(t => t.id === id) || null;
 const tierKey = j => TIERS.some(t => t.id === j.priority) ? j.priority : '';
 const teerOf = noc => (noc && /^\d{5}$/.test(noc.trim())) ? noc.trim()[1] : '';
 const teerOk  = noc => ['1','2','3'].includes(teerOf(noc));
+// Weekly hours are kept as typed. The number at the front counts: "12,5" is 12.5, "20 h" is 20. null when there is none, or when
+// it could mean two ("1,234", "1.234,56"): then nothing is counted and the form says so.
+const weeklyNumber = text => {
+  const n = String(text || '').trim().match(/^[\d.,]*\d/)?.[0] || '';
+  if (/^\d*\.?\d+$/.test(n)) return Number(n);
+  return /^\d+,\d+$/.test(n) && !/^[1-9]\d{0,2},\d{3}$/.test(n) ? Number(n.replace(',', '.')) : null;
+};
 function cecHours(jobs){
   // ⚠ IRCC's 30 h/week cap applies to **all jobs combined**, not to each job separately.
   // Approach: slice by week, sum every active job's hours for that week, then cap at 30.
@@ -583,22 +590,22 @@ function cecHours(jobs){
   const t0 = Math.min(...starts);
   const t1 = Math.max(...live.map(j => j.endDate && !isNaN(new Date(j.endDate)) ? new Date(j.endDate).getTime() : now.getTime()));
   let total = 0, capped = 0;
-  const per = live.map(j => ({ id:j.id, role:j.role, company:j.company, noc:j.noc||'', weekly:parseFloat(j.weeklyHours)||0, hours:0 }));
+  const per = live.map(j => ({ id:j.id, role:j.role, company:j.company, noc:j.noc||'', weekly:weeklyNumber(j.weeklyHours)||0, hours:0 }));
   for (let t = t0; t < t1; t += MS) {
     const frac = Math.min(1, (t1 - t) / MS);
     let raw = 0; const active = [];
     live.forEach((j, i) => {
       const st = new Date(j.startDate).getTime();
       const en = j.endDate && !isNaN(new Date(j.endDate)) ? new Date(j.endDate).getTime() : now.getTime();
-      if (t >= st && t < en) { raw += (parseFloat(j.weeklyHours)||0); active.push(i); }
+      if (t >= st && t < en) { raw += (weeklyNumber(j.weeklyHours)||0); active.push(i); }
     });
     const eff = Math.min(raw, 30);
     if (raw > 30) capped += (raw - 30) * frac;
     total += eff * frac;
-    if (raw > 0) active.forEach(i => { per[i].hours += (parseFloat(live[i].weeklyHours)||0) / raw * eff * frac; });
+    if (raw > 0) active.forEach(i => { per[i].hours += (weeklyNumber(live[i].weeklyHours)||0) / raw * eff * frac; });
   }
   const weeklyRate = Math.min(30, live.filter(j => !j.endDate || new Date(j.endDate) > now)
-                                      .reduce((a,j)=>a+(parseFloat(j.weeklyHours)||0),0));
+                                      .reduce((a,j)=>a+(weeklyNumber(j.weeklyHours)||0),0));
   const remain = Math.max(0, CEC_TARGET - total);
   const eta = weeklyRate > 0 ? new Date(Date.now() + remain/weeklyRate*7*24*3600*1000) : null;
   return { total, per, weeklyRate, remain, eta, capped };
@@ -1955,6 +1962,7 @@ function JobFields({ form, set, idPrefix, error, onTyped }) {
   // the hours fields open by themselves for a job you work in, and wherever one of them is filled in
   const cecUsed = form.status === 'working' || ['noc','empType','weeklyHours','startDate','endDate'].some(k => form[k]);
   const [cecOpen, setCecOpen] = useState(cecUsed);
+  const [typingHours, setTypingHours] = useState(false);   // the word under the box waits until the box is left
   useEffect(() => { if (cecUsed) setCecOpen(true); }, [cecUsed]);
   const errId = error ? `${id('company')}-err` : undefined;
   const text = (k, extra = {}) => <input id={id(k)} type="text" value={v(k)} onChange={e => { set(k, e.target.value); onTyped && onTyped(k); }} {...extra} />;
@@ -2000,7 +2008,10 @@ function JobFields({ form, set, idPrefix, error, onTyped }) {
             {text('empType', { list:`${idPrefix}-emp-types`, placeholder:T('T4 雇员','T4 employee') })}
             <datalist id={`${idPrefix}-emp-types`}><option value="T4 employee" /><option value="Contractor" /><option value="Unknown" /></datalist>
           </Fld>
-          <Fld id={id('weeklyHours')} label={T('每周工时','Weekly hours')}>{text('weeklyHours', { inputMode:'decimal', placeholder:'20' })}</Fld>
+          <Fld id={id('weeklyHours')} label={T('每周工时','Weekly hours')}
+            error={!typingHours && String(v('weeklyHours')).trim() && weeklyNumber(v('weeklyHours')) === null ? T('读不准这个数，没有计入。请写成 12.5 这样。','Not counted: not a clear number. Write it like 12.5') : ''}>
+            {text('weeklyHours', { inputMode:'decimal', placeholder:'20', onFocus:() => setTypingHours(true), onBlur:() => setTypingHours(false) })}
+          </Fld>
           <Fld id={id('startDate')} label={T('入职日期','Start date')}>{dateOrText('startDate')}</Fld>
           <Fld id={id('endDate')} label={T('离职日期（还在职就空着）','End date (empty while you work there)')}>{dateOrText('endDate')}</Fld>
         </div>

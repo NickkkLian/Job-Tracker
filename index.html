@@ -3,7 +3,7 @@
 <html lang="en" data-suite-scale="fluid">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="script-src 'self' 'sha256-3zLLbLXBlNx34slDVnv9zr94g8i+6uj1q9Pt67qLNQo=' 'sha256-NRpteoAVfVihvCEQ3QMf/H/h7qCficmenJ6kk2FRouA=' 'sha256-1lt1JlYF7m66Y0fdxs4BdOVS4Teb8gt1K9P5wWNJIJc=' 'sha256-R+9amyBoCtUFa8VAOrevsMBmPfyJ1LzdofufeM/3v8Y='">
+<meta http-equiv="Content-Security-Policy" content="script-src 'self' 'sha256-3zLLbLXBlNx34slDVnv9zr94g8i+6uj1q9Pt67qLNQo=' 'sha256-NRpteoAVfVihvCEQ3QMf/H/h7qCficmenJ6kk2FRouA=' 'sha256-1lt1JlYF7m66Y0fdxs4BdOVS4Teb8gt1K9P5wWNJIJc=' 'sha256-kP58CDVwH2L9oMiCgHLWu0Mm+qX/c1z0LVtbfdBY8fo='">
 <script>/*zoom-unit*/(function(){try{if(!window.matchMedia||!matchMedia("(hover: hover) and (pointer: fine)").matches)return;var r=document.documentElement;function s(){if(outerWidth>0)r.style.setProperty("--win-w",outerWidth+"px")}s();["resize","load","pageshow"].forEach(function(e){addEventListener(e,s)})}catch(e){}})();</script>
 <script src="assets/settings-standard/core.js"></script>
 <script src="assets/settings-standard/save-status.js"></script>
@@ -2484,6 +2484,11 @@ const tierMeta = (id) => TIERS.find((t) => t.id === id) || null;
 const tierKey = (j) => TIERS.some((t) => t.id === j.priority) ? j.priority : "";
 const teerOf = (noc) => noc && /^\d{5}$/.test(noc.trim()) ? noc.trim()[1] : "";
 const teerOk = (noc) => ["1", "2", "3"].includes(teerOf(noc));
+const weeklyNumber = (text) => {
+  const n = String(text || "").trim().match(/^[\d.,]*\d/)?.[0] || "";
+  if (/^\d*\.?\d+$/.test(n)) return Number(n);
+  return /^\d+,\d+$/.test(n) && !/^[1-9]\d{0,2},\d{3}$/.test(n) ? Number(n.replace(",", ".")) : null;
+};
 function cecHours(jobs) {
   const now = /* @__PURE__ */ new Date();
   const MS = 7 * 24 * 3600 * 1e3;
@@ -2493,7 +2498,7 @@ function cecHours(jobs) {
   const t0 = Math.min(...starts);
   const t1 = Math.max(...live.map((j) => j.endDate && !isNaN(new Date(j.endDate)) ? new Date(j.endDate).getTime() : now.getTime()));
   let total = 0, capped = 0;
-  const per = live.map((j) => ({ id: j.id, role: j.role, company: j.company, noc: j.noc || "", weekly: parseFloat(j.weeklyHours) || 0, hours: 0 }));
+  const per = live.map((j) => ({ id: j.id, role: j.role, company: j.company, noc: j.noc || "", weekly: weeklyNumber(j.weeklyHours) || 0, hours: 0 }));
   for (let t = t0; t < t1; t += MS) {
     const frac = Math.min(1, (t1 - t) / MS);
     let raw = 0;
@@ -2502,7 +2507,7 @@ function cecHours(jobs) {
       const st = new Date(j.startDate).getTime();
       const en = j.endDate && !isNaN(new Date(j.endDate)) ? new Date(j.endDate).getTime() : now.getTime();
       if (t >= st && t < en) {
-        raw += parseFloat(j.weeklyHours) || 0;
+        raw += weeklyNumber(j.weeklyHours) || 0;
         active.push(i);
       }
     });
@@ -2510,10 +2515,10 @@ function cecHours(jobs) {
     if (raw > 30) capped += (raw - 30) * frac;
     total += eff * frac;
     if (raw > 0) active.forEach((i) => {
-      per[i].hours += (parseFloat(live[i].weeklyHours) || 0) / raw * eff * frac;
+      per[i].hours += (weeklyNumber(live[i].weeklyHours) || 0) / raw * eff * frac;
     });
   }
-  const weeklyRate = Math.min(30, live.filter((j) => !j.endDate || new Date(j.endDate) > now).reduce((a, j) => a + (parseFloat(j.weeklyHours) || 0), 0));
+  const weeklyRate = Math.min(30, live.filter((j) => !j.endDate || new Date(j.endDate) > now).reduce((a, j) => a + (weeklyNumber(j.weeklyHours) || 0), 0));
   const remain = Math.max(0, CEC_TARGET - total);
   const eta = weeklyRate > 0 ? new Date(Date.now() + remain / weeklyRate * 7 * 24 * 3600 * 1e3) : null;
   return { total, per, weeklyRate, remain, eta, capped };
@@ -3735,6 +3740,7 @@ function JobFields({ form, set, idPrefix, error, onTyped }) {
   const tierKnown = !form.priority || TIERS.some((t) => t.id === form.priority);
   const cecUsed = form.status === "working" || ["noc", "empType", "weeklyHours", "startDate", "endDate"].some((k) => form[k]);
   const [cecOpen, setCecOpen] = useState(cecUsed);
+  const [typingHours, setTypingHours] = useState(false);
   useEffect(() => {
     if (cecUsed) setCecOpen(true);
   }, [cecUsed]);
@@ -3744,7 +3750,15 @@ function JobFields({ form, set, idPrefix, error, onTyped }) {
     onTyped && onTyped(k);
   }, ...extra });
   const dateOrText = (k) => isoOrEmpty(v(k)) ? /* @__PURE__ */ React.createElement("input", { id: id(k), type: "date", value: v(k), onChange: (e) => set(k, e.target.value) }) : text(k);
-  return /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("fieldset", { className: "fs" }, /* @__PURE__ */ React.createElement("legend", null, T("职位", "The job")), /* @__PURE__ */ React.createElement("p", { className: "hint" }, T("* 公司和职位名称至少填一个。", "* Fill in at least one of these two.")), /* @__PURE__ */ React.createElement("div", { className: "form-grid" }, /* @__PURE__ */ React.createElement(Fld, { id: id("company"), label: T("公司 *", "Company *"), error }, text("company", { placeholder: "Northwind Analytics", "aria-invalid": error ? "true" : void 0, "aria-describedby": errId })), /* @__PURE__ */ React.createElement(Fld, { id: id("role"), label: T("职位名称 *", "Job title *") }, text("role", { placeholder: T("数据分析师", "Data Analyst"), "aria-invalid": error ? "true" : void 0, "aria-describedby": errId })), /* @__PURE__ */ React.createElement(Fld, { id: id("location"), label: T("地点", "Location") }, text("location", { placeholder: T("多伦多 / 远程", "Toronto, ON / Remote") })), /* @__PURE__ */ React.createElement(Fld, { id: id("salaryRange"), label: T("薪资范围", "Salary range") }, text("salaryRange", { placeholder: "$70k – $85k" })), /* @__PURE__ */ React.createElement(Fld, { id: id("applicationDeadline"), label: T("申请截止日期", "Application deadline") }, dateOrText("applicationDeadline")), /* @__PURE__ */ React.createElement(Fld, { id: id("status"), label: T("状态", "Status") }, /* @__PURE__ */ React.createElement("select", { id: id("status"), value: v("status") || "interested", onChange: (e) => set("status", e.target.value) }, !STATUSES.some((s) => s.id === form.status) && form.status && /* @__PURE__ */ React.createElement("option", { value: form.status }, form.status), STATUSES.map((s) => /* @__PURE__ */ React.createElement("option", { key: s.id, value: s.id }, stName(s))))), /* @__PURE__ */ React.createElement(Fld, { id: id("priority"), label: T("梯队", "Tier") }, /* @__PURE__ */ React.createElement("select", { id: id("priority"), value: v("priority"), onChange: (e) => set("priority", e.target.value) }, TIERS.map((t) => /* @__PURE__ */ React.createElement("option", { key: t.id, value: t.id }, T(t.zh, t.en))), /* @__PURE__ */ React.createElement("option", { value: "" }, T("未分级", "Unranked")), !tierKnown && /* @__PURE__ */ React.createElement("option", { value: form.priority }, form.priority))), /* @__PURE__ */ React.createElement(Fld, { id: id("applyMethod"), label: T("投递方式", "Apply method") }, text("applyMethod", { placeholder: T("Easy Apply / 直投 / ATS", "Easy Apply / direct / ATS") })))), cecShown() && /* @__PURE__ */ React.createElement("details", { className: "fold cec-fields", open: cecOpen, onToggle: (e) => setCecOpen(e.currentTarget.open) }, /* @__PURE__ */ React.createElement("summary", null, T("上班以后：CEC 工时", "Once you work there: CEC hours")), /* @__PURE__ */ React.createElement("div", { className: "form-grid" }, /* @__PURE__ */ React.createElement(Fld, { id: id("noc"), label: T("NOC 编码（加拿大职业分类）", "NOC code (Canada’s job classification)"), hint: T("5 位数字，第二位是 TEER", "5 digits; the second digit is the TEER") }, text("noc", { inputMode: "numeric", placeholder: "21223", "aria-describedby": `${id("noc")}-hint` })), /* @__PURE__ */ React.createElement(Fld, { id: id("empType"), label: T("雇佣类型", "Employment type") }, text("empType", { list: `${idPrefix}-emp-types`, placeholder: T("T4 雇员", "T4 employee") }), /* @__PURE__ */ React.createElement("datalist", { id: `${idPrefix}-emp-types` }, /* @__PURE__ */ React.createElement("option", { value: "T4 employee" }), /* @__PURE__ */ React.createElement("option", { value: "Contractor" }), /* @__PURE__ */ React.createElement("option", { value: "Unknown" }))), /* @__PURE__ */ React.createElement(Fld, { id: id("weeklyHours"), label: T("每周工时", "Weekly hours") }, text("weeklyHours", { inputMode: "decimal", placeholder: "20" })), /* @__PURE__ */ React.createElement(Fld, { id: id("startDate"), label: T("入职日期", "Start date") }, dateOrText("startDate")), /* @__PURE__ */ React.createElement(Fld, { id: id("endDate"), label: T("离职日期（还在职就空着）", "End date (empty while you work there)") }, dateOrText("endDate")))));
+  return /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("fieldset", { className: "fs" }, /* @__PURE__ */ React.createElement("legend", null, T("职位", "The job")), /* @__PURE__ */ React.createElement("p", { className: "hint" }, T("* 公司和职位名称至少填一个。", "* Fill in at least one of these two.")), /* @__PURE__ */ React.createElement("div", { className: "form-grid" }, /* @__PURE__ */ React.createElement(Fld, { id: id("company"), label: T("公司 *", "Company *"), error }, text("company", { placeholder: "Northwind Analytics", "aria-invalid": error ? "true" : void 0, "aria-describedby": errId })), /* @__PURE__ */ React.createElement(Fld, { id: id("role"), label: T("职位名称 *", "Job title *") }, text("role", { placeholder: T("数据分析师", "Data Analyst"), "aria-invalid": error ? "true" : void 0, "aria-describedby": errId })), /* @__PURE__ */ React.createElement(Fld, { id: id("location"), label: T("地点", "Location") }, text("location", { placeholder: T("多伦多 / 远程", "Toronto, ON / Remote") })), /* @__PURE__ */ React.createElement(Fld, { id: id("salaryRange"), label: T("薪资范围", "Salary range") }, text("salaryRange", { placeholder: "$70k – $85k" })), /* @__PURE__ */ React.createElement(Fld, { id: id("applicationDeadline"), label: T("申请截止日期", "Application deadline") }, dateOrText("applicationDeadline")), /* @__PURE__ */ React.createElement(Fld, { id: id("status"), label: T("状态", "Status") }, /* @__PURE__ */ React.createElement("select", { id: id("status"), value: v("status") || "interested", onChange: (e) => set("status", e.target.value) }, !STATUSES.some((s) => s.id === form.status) && form.status && /* @__PURE__ */ React.createElement("option", { value: form.status }, form.status), STATUSES.map((s) => /* @__PURE__ */ React.createElement("option", { key: s.id, value: s.id }, stName(s))))), /* @__PURE__ */ React.createElement(Fld, { id: id("priority"), label: T("梯队", "Tier") }, /* @__PURE__ */ React.createElement("select", { id: id("priority"), value: v("priority"), onChange: (e) => set("priority", e.target.value) }, TIERS.map((t) => /* @__PURE__ */ React.createElement("option", { key: t.id, value: t.id }, T(t.zh, t.en))), /* @__PURE__ */ React.createElement("option", { value: "" }, T("未分级", "Unranked")), !tierKnown && /* @__PURE__ */ React.createElement("option", { value: form.priority }, form.priority))), /* @__PURE__ */ React.createElement(Fld, { id: id("applyMethod"), label: T("投递方式", "Apply method") }, text("applyMethod", { placeholder: T("Easy Apply / 直投 / ATS", "Easy Apply / direct / ATS") })))), cecShown() && /* @__PURE__ */ React.createElement("details", { className: "fold cec-fields", open: cecOpen, onToggle: (e) => setCecOpen(e.currentTarget.open) }, /* @__PURE__ */ React.createElement("summary", null, T("上班以后：CEC 工时", "Once you work there: CEC hours")), /* @__PURE__ */ React.createElement("div", { className: "form-grid" }, /* @__PURE__ */ React.createElement(Fld, { id: id("noc"), label: T("NOC 编码（加拿大职业分类）", "NOC code (Canada’s job classification)"), hint: T("5 位数字，第二位是 TEER", "5 digits; the second digit is the TEER") }, text("noc", { inputMode: "numeric", placeholder: "21223", "aria-describedby": `${id("noc")}-hint` })), /* @__PURE__ */ React.createElement(Fld, { id: id("empType"), label: T("雇佣类型", "Employment type") }, text("empType", { list: `${idPrefix}-emp-types`, placeholder: T("T4 雇员", "T4 employee") }), /* @__PURE__ */ React.createElement("datalist", { id: `${idPrefix}-emp-types` }, /* @__PURE__ */ React.createElement("option", { value: "T4 employee" }), /* @__PURE__ */ React.createElement("option", { value: "Contractor" }), /* @__PURE__ */ React.createElement("option", { value: "Unknown" }))), /* @__PURE__ */ React.createElement(
+    Fld,
+    {
+      id: id("weeklyHours"),
+      label: T("每周工时", "Weekly hours"),
+      error: !typingHours && String(v("weeklyHours")).trim() && weeklyNumber(v("weeklyHours")) === null ? T("读不准这个数，没有计入。请写成 12.5 这样。", "Not counted: not a clear number. Write it like 12.5") : ""
+    },
+    text("weeklyHours", { inputMode: "decimal", placeholder: "20", onFocus: () => setTypingHours(true), onBlur: () => setTypingHours(false) })
+  ), /* @__PURE__ */ React.createElement(Fld, { id: id("startDate"), label: T("入职日期", "Start date") }, dateOrText("startDate")), /* @__PURE__ */ React.createElement(Fld, { id: id("endDate"), label: T("离职日期（还在职就空着）", "End date (empty while you work there)") }, dateOrText("endDate")))));
 }
 function AddJobTab({ resumeDb, formatting, glossary, library, jobs, setJobs, region, onSaved, onOpenProfile }) {
   const empty = { company: "", role: "", location: "", salaryRange: "", applicationDeadline: "", status: "interested", jdText: "", notes: "", noc: "", weeklyHours: "", empType: "", applyMethod: "", startDate: "", endDate: "", priority: "" };
