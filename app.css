@@ -99,7 +99,6 @@ label{font-size:var(--text-sm)}
 .topbar .pill.warn::before{content:"";width:calc(6 * var(--suite-px, 1px));height:calc(6 * var(--suite-px, 1px));border-radius:50%;background:var(--on-band-warning);flex:none}
 .topbar .btn{background:transparent;border-color:var(--band-line);color:var(--on-band)}
 .topbar .btn-ghost{border-color:transparent}
-.topbar .lang-btn{padding:0 var(--space-2);font-size:var(--text-sm)}
 @media (hover:hover) and (pointer:fine){.topbar .btn:hover{background:var(--band-line);border-color:var(--band-line)}}
 .topbar :focus-visible,.plate :focus-visible,.honest :focus-visible{outline-color:var(--on-band)}
 .topbar ::selection,.plate ::selection,.honest ::selection{background:var(--on-band-2);color:var(--band)}
@@ -113,18 +112,12 @@ label{font-size:var(--text-sm)}
 .shell{position:relative;z-index:1;flex:1 0 auto;display:grid;grid-template-columns:var(--nav-w) minmax(0,1fr);min-height:calc(100vh - var(--topbar-h))}
 /* the sage column runs the page's full height; what is inside it stays in view while the page scrolls */
 .nav{background:var(--nav-surface);color:var(--on-nav);border-right:calc(1 * var(--suite-px, 1px)) solid var(--nav-line)}
-.nav-in{position:sticky;top:var(--topbar-h);max-height:calc(100vh - var(--topbar-h));overflow:auto;padding:var(--space-5) var(--space-2)}
 .nav :focus-visible{outline-color:var(--on-nav)}
-.nav-region{display:grid;gap:var(--space-1);padding:0 var(--space-2) var(--space-4);margin-bottom:var(--space-3);border-bottom:calc(1 * var(--suite-px, 1px)) solid var(--nav-line)}
-.nav-region label{color:var(--on-nav-2)}
-.nav-region select{width:100%;background:var(--paper);color:var(--text)}
-.nav-links{display:grid;gap:calc(2 * var(--suite-px, 1px))}
 .nav a{display:flex;align-items:center;gap:var(--space-2);min-height:var(--control-h);padding:0 var(--space-3);border-radius:var(--radius-sm);
   color:var(--on-nav);text-decoration:none;font-size:var(--text-sm);white-space:nowrap;
   transition:background-color var(--dur-fast) var(--ease-out),color var(--dur-fast) var(--ease-out)}
 .nav a[aria-current="page"]{background:var(--nav-selected);box-shadow:inset calc(3 * var(--suite-px, 1px)) 0 0 var(--accent-text);font-weight:var(--weight-medium)}
 .nav a .ico{width:calc(16 * var(--suite-px, 1px));flex:none;color:var(--on-nav-2)}
-.nav a .cnt{margin-left:auto;padding-left:var(--space-2);font:var(--weight-regular) var(--text-2xs)/1 var(--font-mono);color:var(--on-nav-2);font-variant-numeric:tabular-nums}
 .nav .group{margin:var(--space-5) var(--space-3) var(--space-2);color:var(--on-nav-2)}
 @media (hover:hover) and (pointer:fine){.nav a:hover{background:var(--nav-selected)}}
 @media (pointer:coarse){.nav a{min-height:var(--touch-min)}}
@@ -133,9 +126,6 @@ label{font-size:var(--text-sm)}
 @media (max-width:899px){
   .shell{grid-template-columns:minmax(0,1fr);grid-template-rows:auto 1fr}
   .nav{border-right:0;border-bottom:calc(1 * var(--suite-px, 1px)) solid var(--nav-line)}
-  .nav-in{position:static;max-height:none;overflow:visible;padding:var(--space-2) var(--gutter) 0}
-  .nav-region{grid-template-columns:auto minmax(0,1fr);align-items:center;gap:var(--space-3);padding:0 0 var(--space-2);margin:0;border-bottom:0}
-  .nav-links{display:flex;gap:var(--space-1);overflow-x:auto;padding-bottom:var(--space-2);scrollbar-width:thin}
   .nav a{flex:none}
   .nav a .ico{display:none}
   .nav .group{margin:0;width:calc(1 * var(--suite-px, 1px));flex:none;align-self:stretch;background:var(--nav-line);overflow:hidden;color:transparent;font-size:0;padding:0}
@@ -154,12 +144,6 @@ label{font-size:var(--text-sm)}
 .card{background:var(--paper);border:calc(1 * var(--suite-px, 1px)) solid var(--border);border-radius:var(--radius-md);padding:var(--space-5);box-shadow:var(--shadow-1)}
 /* Apply uses the app's existing paper, ink, controls and spacing. */
 .kit-list{display:flex;flex-wrap:wrap;align-items:flex-start;gap:var(--space-3)}
-.apply-kit{margin:0;flex:0 1 24rem;width:100%;min-width:0;overflow-wrap:anywhere;scroll-margin-top:var(--space-5)}
-.apply-kit[open]{flex-basis:46rem}
-.apply-kit > summary{display:flex;align-items:center;gap:var(--space-3);cursor:pointer;min-height:calc(44 * var(--suite-px, 1px));list-style:none}
-.apply-kit > summary::-webkit-details-marker{display:none}
-.apply-kit > summary::after{content:'+';font-size:calc(24 * var(--suite-px, 1px));color:var(--text-2);flex:none}
-.apply-kit[open] > summary::after{content:'−'}
 .kit-summary{display:grid;gap:var(--space-1);min-width:0;max-width:var(--measure)}
 .kit-summary h2{font:var(--weight-medium) var(--text-lg)/1.35 var(--font-sans);letter-spacing:0;margin:0}
 .kit-date{font-size:var(--text-xs);color:var(--text-2)}
@@ -195,14 +179,12 @@ label{font-size:var(--text-sm)}
 .kit-outcome-note,.kit-outcome-form .acts{grid-column:1/-1}
 .kit-focused{border-color:var(--accent-text)}
 .kit-save-error{position:sticky;top:var(--space-2);z-index:2;background:var(--paper);padding:var(--space-3);border:calc(1 * var(--suite-px, 1px)) solid currentColor}
-@media(max-width:600px){.apply-kit{padding:var(--space-4)}.apply-kit > summary{flex-wrap:wrap}.kit-summary{flex-basis:calc(100% - calc(32 * var(--suite-px, 1px)))}.apply-kit > summary::after{order:1}.apply-kit > summary > .tag{order:2}.kit-copy-head{align-items:flex-start}}
+@media(max-width:600px){.kit-summary{flex-basis:calc(100% - calc(32 * var(--suite-px, 1px)))}.kit-copy-head{align-items:flex-start}}
 .card > h2,.card > h3,.card-head h2{font-size:var(--text-md);font-weight:var(--weight-medium);font-family:var(--font-sans);letter-spacing:0}
 /* cards stacked in normal flow (the views not redrawn yet) keep their gap; redrawn views space cards with grid gaps */
 .legacy .card + .card{margin-top:var(--space-4)}
 .card-head{display:flex;align-items:center;justify-content:space-between;gap:var(--space-3);margin-bottom:var(--space-3)}
 .card-head h2{font-size:var(--text-md);font-family:var(--font-sans);font-weight:var(--weight-semibold);letter-spacing:0}
-.grid-2{display:grid;gap:var(--space-4);grid-template-columns:repeat(auto-fit,minmax(min(100%,calc(300 * var(--suite-px, 1px))),1fr));align-items:start}
-.grid-2 > .card{margin-top:0}
 .stack{display:grid;gap:var(--space-4)}
 .rows{display:grid;margin-top:var(--space-3);font-size:var(--text-sm)}
 .rows li{display:flex;justify-content:space-between;gap:var(--space-4);align-items:baseline;padding:var(--space-2) 0;border-top:calc(1 * var(--suite-px, 1px)) solid var(--hairline)}
@@ -260,7 +242,6 @@ label{font-size:var(--text-sm)}
 .toolbar{display:flex;flex-wrap:wrap;gap:var(--space-2);align-items:center;margin-bottom:var(--space-3)}
 .toolbar input[type=search]{min-width:0;flex:1 1 14rem}
 .toolbar select{flex:0 1 auto}
-.toolbar .showing{font:var(--weight-regular) var(--text-xs)/1 var(--font-mono);color:var(--text-3);margin-left:auto;white-space:nowrap}
 
 /* line-height 1: the mono count sits on the heading's baseline without setting the line's height, so a fallback font
    with other metrics (offline, before the web fonts load) does not make each tier heading calc(1 * var(--suite-px, 1px)) taller */
@@ -314,8 +295,7 @@ label{font-size:var(--text-sm)}
 .sum-eq .bad{background:var(--danger-tint);color:var(--danger-tint-text);font-weight:var(--weight-semibold);padding:0 var(--space-1);border-radius:var(--radius-xs)}
 .plate-notes{display:flex;flex-wrap:wrap;gap:var(--space-2)}
 .plate-notes li{background:var(--warning-tint);color:var(--warning-tint-text);border-radius:var(--radius-sm);padding:var(--space-1) var(--space-2);font-size:var(--text-xs)}
-.ins-caption{color:var(--text-2);max-width:var(--measure);margin:0 0 var(--space-5)}
-@media (max-width:767px){.ins-caption{display:none}.display{font-size:var(--text-3xl)}}
+@media (max-width:767px){.display{font-size:var(--text-3xl)}}
 
 /* ===== numbers at a glance ===== */
 .stats{display:grid;gap:var(--space-3);grid-template-columns:repeat(auto-fit,minmax(calc(170 * var(--suite-px, 1px)),1fr));margin:var(--space-5) 0}
@@ -337,7 +317,6 @@ label{font-size:var(--text-sm)}
 .seg button:active{transform:scale(var(--press-scale))}
 @media (prefers-reduced-motion:reduce){.seg button:active{transform:none;background:var(--neutral-tint)}}
 @media (pointer:coarse){.seg button{height:var(--touch-min)}}
-.chart-note{font-size:var(--text-xs);color:var(--text-2);margin-bottom:var(--space-2)}
 .sankey{width:100%;overflow:hidden}
 .sankey svg{width:100%;height:auto;overflow:visible}
 .sankey text{paint-order:stroke;stroke:var(--paper);stroke-width:3px;stroke-linejoin:round}
@@ -348,7 +327,6 @@ label{font-size:var(--text-sm)}
 .sankey .end{fill:var(--border-strong)}
 .sankey .unk{fill:url(#docket-hatch)}
 .sankey .unk-edge{fill:none;stroke:var(--border-strong);stroke-width:1}
-.sankey .hatch-line{stroke:var(--border-strong);stroke-width:3}
 .sankey .link-fwd{fill:var(--success);fill-opacity:.5}
 .sankey .link-end{fill:var(--viz-div-mid);fill-opacity:.5}
 .chart-eq{margin-top:var(--space-2);padding-top:var(--space-3);border-top:calc(1 * var(--suite-px, 1px)) solid var(--hairline);font:var(--weight-regular) var(--text-xs)/1.7 var(--font-mono);
@@ -365,19 +343,6 @@ table.data th.num,table.data td.num{text-align:right}
 table.data td.sub{padding-left:var(--space-8);color:var(--text-2)}
 
 /* ===== Settings sections (inside the family dialog from appearance.js) ===== */
-.set-sec{display:grid;gap:var(--space-3)}
-.set-sec h3{font-family:var(--font-sans);font-size:var(--text-sm);font-weight:var(--weight-semibold);letter-spacing:0}
-.set-sec p{font-size:var(--text-xs);color:var(--text-2);line-height:var(--leading-relaxed)}
-.set-sec details{font-size:var(--text-xs);color:var(--text-2)}
-.set-sec details summary{cursor:pointer;color:var(--text);font-weight:var(--weight-medium);font-size:var(--text-xs)}
-.set-sec details ol{list-style:decimal;padding-left:var(--space-5);margin-top:var(--space-2);display:grid;gap:var(--space-1);line-height:var(--leading-relaxed)}
-.set-sec .fld{display:grid;gap:var(--space-1)}
-.set-sec .fld label{font-size:var(--text-xs);font-weight:var(--weight-medium);color:var(--text)}
-.set-sec .fld input{width:100%;font-family:var(--font-mono);font-size:var(--text-xs)}
-.set-sec .row{display:flex;flex-wrap:wrap;gap:var(--space-2);align-items:center}
-.set-sec .status{font-size:var(--text-xs);line-height:var(--leading-relaxed);overflow-wrap:anywhere}
-.set-sec .status.ok{color:var(--success)}
-.set-sec .status.bad{color:var(--danger)}
 .secret{position:relative}
 .secret input{padding-right:calc(var(--control-h) + var(--space-2))}
 .secret .btn-icon{position:absolute;right:calc(2 * var(--suite-px, 1px));top:50%;transform:translateY(-50%);min-height:0;height:calc(var(--control-h) - calc(4 * var(--suite-px, 1px)));width:calc(var(--control-h) - calc(4 * var(--suite-px, 1px)));min-width:0}
@@ -388,8 +353,6 @@ table.data td.sub{padding-left:var(--space-8);color:var(--text-2)}
 /* ===== footer: the band again, and the honest part ===== */
 .honest{position:relative;z-index:1;flex:none;background:var(--band);color:var(--on-band-2);border-top:calc(1 * var(--suite-px, 1px)) solid var(--band-line);
   padding:var(--space-8) var(--gutter) var(--space-10);font-size:var(--text-xs)}
-.honest-in{max-width:var(--content-max);margin:0 auto;display:grid;gap:var(--space-5)}
-@media (min-width:768px){.honest-in{grid-template-columns:repeat(3,minmax(0,1fr))}}
 .honest dl{margin:0}
 .honest dt{font-family:var(--font-sans);font-size:var(--text-2xs);font-weight:var(--weight-semibold);letter-spacing:var(--tracking-caps);
   text-transform:uppercase;color:var(--on-band);margin-bottom:var(--space-2)}
@@ -422,8 +385,6 @@ table.data td.sub{padding-left:var(--space-8);color:var(--text-2)}
 .dl-pair{display:inline-flex;gap:var(--space-2);flex-wrap:wrap}
 .upload{display:inline-grid;gap:var(--space-1);justify-items:start}
 .field-err{font-size:var(--text-xs);color:var(--danger);max-width:var(--measure)}
-.set-stack{display:grid;gap:var(--space-6)}
-.set-note{font-size:var(--text-xs);color:var(--text-2);line-height:var(--leading-relaxed)}
 .seg button[aria-pressed="true"]{background:var(--paper);color:var(--text);box-shadow:var(--shadow-1),inset 0 0 0 calc(1 * var(--suite-px, 1px)) var(--border-input);font-weight:var(--weight-medium)}
 .sankey .hatch-bar{fill:var(--border-strong)}
 table.data td.sub2{padding-left:var(--space-12)}
