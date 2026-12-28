@@ -58,7 +58,7 @@ function ghWriteLinked(changes,retryFiles=null) {
   const queues=files.map(f=>saveQueues[f.path]||(saveQueues[f.path]={chain:Promise.resolve(),waiting:null}));
   const blockers=queues.map(q=>q.chain);
   queues.forEach(q=>{q.waiting=null;});
-  files.forEach(f=>UnsavedCopy.keep(unsavedKey(f.path),f.base,f.value));
+  files.forEach(f=>UnsavedCopy.keep(unsavedKey(f.path),f.base,f.value,SafeMerge.sent(shaCache[f.path])));
   const revisions=files.map(f=>jobSaveStatus.pending(f.path,()=>ghWriteLinked(changes,files)));
   const task=Promise.all(blockers).then(async()=>{
     const tokens=files.map((f,i)=>jobSaveStatus.start(f.path,revisions[i]));

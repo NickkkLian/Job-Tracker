@@ -296,9 +296,10 @@ async function ghRead(path) {return HubSettingsRuntime.track(async()=>{/* settin
   const left = await UnsavedCopy.left(unsavedKey(path));   // of a page that was closed before GitHub had its edits
   if (!left) return text;
   const file = baseCache[path], conflicts = [];
-  let now = SafeMerge.merge3(left.base, file, left.data, { conflicts });
+  const from = f && left.sent?.includes(f.sha) ? file : left.base;   // the file is a version that page sent itself and got no answer for: only later edits are unsaved
+  let now = SafeMerge.merge3(from, file, left.data, { conflicts });
   // As in a normal save: only the derived resumeDb.txt keeps this page's copy without a question.
-  if (conflicts.length) now = SafeMerge.merge3(left.base, file, left.data, { pick: path === PATHS.resumeDb ? 'mine'
+  if (conflicts.length) now = SafeMerge.merge3(from, file, left.data, { pick: path === PATHS.resumeDb ? 'mine'
     : await SafeMerge.ask(conflicts.map(c => ({ ...c, path: [path, ...c.path] })), T) });
   if (SafeMerge.same(now, file)) { UnsavedCopy.drop(unsavedKey(path)); return text; }
   ghWrite(path, now).catch(dispatchSaveErr);
@@ -339,7 +340,7 @@ function itemLabel(x) { return x && typeof x === 'object' ? ([x.company, x.role]
 // opts.derived: the content is rebuilt from another file (resumeDb.txt from the sections): a conflict keeps this page's.
 function ghWrite(path, value, opts = {}) {
   jobLatestWrites.set(path,{value:SafeMerge.snapshot(value),opts});
-  UnsavedCopy.keep(unsavedKey(path), baseCache[path], value);
+  UnsavedCopy.keep(unsavedKey(path), baseCache[path], value, SafeMerge.sent(shaCache[path]));
   const revision=jobSaveStatus.pending(path,()=>{const latest=jobLatestWrites.get(path);return ghWrite(path,latest.value,latest.opts);});
   const q = saveQueues[path] || (saveQueues[path] = { chain: Promise.resolve(), waiting: null });
   if (q.waiting) { q.waiting.value = value; q.waiting.opts = opts; q.waiting.revision=revision; return q.waiting.done; }
@@ -360,7 +361,7 @@ async function ghWriteNow(path, value, opts, q, revision) {return HubSettingsRun
   let remoteNow = null;
   const r = await SafeMerge.save({
     data: sent, sha: shaCache[path] || null, base: path in baseCache ? baseCache[path] : null, T,
-    put: (d, sha) => ghPut(path, json ? JSON.stringify(d) : d, sha),
+    put: (d, sha, note) => ghPut(path, note(json ? JSON.stringify(d) : d), sha),
     get: async () => {return HubSettingsRuntime.track(async()=>{/* settings workflow */ const f = await ghFetchFile(path); remoteNow = parseFile(path, f && f.text); return { json: remoteNow, sha: f ? f.sha : null }; });},
     askFn: opts.derived ? async () => 'mine'
       : (conflicts, t) => SafeMerge.ask(conflicts.map(c => ({ ...c, path: [path, ...c.path.map((p, i) => typeof p === 'object'

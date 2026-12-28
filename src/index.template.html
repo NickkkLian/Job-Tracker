@@ -48,7 +48,7 @@
 
 <script>
 /* safe-merge v1 — source of truth: the safe-merge library, kept outside this app. This block, from this comment to the
-   closing "})();", is a verbatim copy of it; a check compares every copy with the library byte for byte, so change the
+   closing "})();", is a copy of it; a check compares every copy with the library function by function, so change the
    library and copy it again rather than editing a copy. The library has its own tests.
    Why (2026-09-23): GitHub rejects a save whose sha is out of date (409).
    The apps used to fetch the new sha and send the same stale data again, which silently erased whatever had been written
@@ -115,6 +115,24 @@ const SafeMerge = (() => {
   /** For an app that skips a save when the page equals its base: after a write without an answer the file may differ from that
    *  base, so there is something to save (he changed the value back). */
   const unsure = (base) => unanswered.some((u) => same(u.base, base));
+
+  /* The versions this page sent and has no answer for, by the name git gives their bytes: the sha that comes with the file when
+     it is read. An app keeps them in its recovery copy, beside the edits made since. A page closed before the answer left only
+     the older base there, and the next one asked the owner to choose between two versions of his own words, or brought back what
+     he had taken out again (2026-12-25). Now a file with one of these names is known to be that page's own version, all of it, and
+     the merge starts from the file. A version with changes from elsewhere merged in is not noted: they would look taken out. */
+  const sentOn = new Map();   // sha of the version it was sent on top of ('' = none read) -> names
+  /** The names to keep beside the edits on top of version sha (undefined: none). names: those a copy held, at the start. */
+  function sent(sha, names = []) {
+    const all = [...new Set([...(sentOn.get(sha ?? '') || []), ...names])];
+    if (all.length > 8) all.splice(1, all.length - 8);   // of a long time offline: the first, which may have arrived, and the last
+    if (all.length) { sentOn.set(sha ?? '', all); return all; }
+  }
+  async function gitName(text) {
+    const bytes = new TextEncoder().encode(text), head = new TextEncoder().encode(`blob ${bytes.length}\0`), all = new Uint8Array(head.length + bytes.length);
+    all.set(head); all.set(bytes, head.length);
+    return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-1', all)), (b) => b.toString(16).padStart(2, '0')).join('');
+  }
 
   /** Three-way merge. opt.pick: 'mine' | 'theirs' decides conflicts; without it conflicts are collected into
    *  opt.conflicts ({ path, theirs, ours }) and theirs is kept for now. Returns the merged value (undefined = removed). */
@@ -241,16 +259,22 @@ const SafeMerge = (() => {
   /** Save with conflict handling.
    *  put(data, sha) → fetch Response of the PUT; get() → { json, sha } of the file now (must bypass the browser cache);
    *  base: the file as this page last read or saved it (null when this page never read it); T(zh, en) for text.
+   *  put gets a third argument, note(text): the app passes the text it is about to send through it, for sent() above.
    *  Resolves { sha, data, merged, wrote }: the file's new sha, the data now in the file, whether a merge happened, and
    *  whether anything was written. Throws on other HTTP errors, or when the page never read the file. */
   async function save({ data, sha, base, put, get, T, tries = 4, askFn = ask }) {
-    const page = { base, data };
+    const page = { base, data }, first = sha;
+    let done = false;
     const settled = () => { for (let k = unanswered.length; k--;) if ([unanswered[k].base, unanswered[k].data].some((v) => same(v, page.base))) unanswered.splice(k, 1); };
     let merged = false;
     for (let i = 0; i < tries; i++) {
       let r, j = {};
+      const note = (text) => {
+        if (data === page.data || same(data, page.data)) gitName(text).then((name) => { if (!done) sent(first, [name]); }).catch(() => {});
+        return text;
+      };
       try {
-        r = await put(data, sha);
+        r = await put(data, sha, note);
         if (r.ok) j = await r.json();
       } catch (e) {
         unanswered.unshift({ ...page, from: base, put: data });
@@ -258,7 +282,7 @@ const SafeMerge = (() => {
         throw e;
       }
       if (r.ok) {
-        settled();
+        settled(); done = true; sentOn.delete(first ?? '');
         return { sha: (j.content && j.content.sha) || null, data, merged, wrote: true };
       }
       if (!(r.status === 409 || (r.status === 422 && !sha))) {
@@ -328,7 +352,7 @@ const SafeMerge = (() => {
     return { text, sha: j.sha };
   }
 
-  return { merge3, same, canon, ask, save, rebase, serial, snapshot, formChanges, fetchFile, unsure };
+  return { merge3, same, canon, ask, save, rebase, serial, snapshot, formChanges, fetchFile, unsure, sent };
 })();
 /*__APP_JS__*/
 

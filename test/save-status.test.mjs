@@ -5,7 +5,7 @@ function fixture(){
  const context={window:{},Date,Map,Set,Promise,console,jobFailedPaths:new Set(),shaCache:{},baseCache:{'data/a.json':[]},fileHolders:{},saveQueues:{},jobLatestWrites:new Map(),jobCachedFiles:new Map(),jobBinaryValues:new Map(),jobConnection:{},T:(zh,en)=>en,
   HubSettingsRuntime:{track:fn=>fn()},unsavedKey:path=>path,UnsavedCopy:{keep(){},drop(){}},ghCfg:()=>({token:'fake',repo:'o/fictional'}),isJsonPath:()=>true,ghFetchFile:()=>{},ghPut:()=>{},ReactDOM:{flushSync:fn=>fn()}};
  vm.createContext(context);vm.runInContext(component,context);context.jobSaveStatus=context.window.SuiteSaveStatus.create();context.jobSaveStatus.connection({online:true,connected:true});
- const calls=[];context.SafeMerge={snapshot:v=>JSON.parse(JSON.stringify(v)),rebase:(sent,saved,now)=>now,save:args=>new Promise((resolve,reject)=>calls.push({args,resolve,reject}))};
+ const calls=[];context.SafeMerge={snapshot:v=>JSON.parse(JSON.stringify(v)),rebase:(sent,saved,now)=>now,sent:()=>undefined,save:args=>new Promise((resolve,reject)=>calls.push({args,resolve,reject}))};
  vm.runInContext(app.slice(app.indexOf('function ghWrite(path,'),app.indexOf('// Tests the given token')),context);
  return {c:context,calls,status:context.jobSaveStatus};
 }
