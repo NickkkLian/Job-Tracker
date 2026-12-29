@@ -3133,117 +3133,38 @@ function pipelineCounts(jobs) {
   const apps = jobs.length - interested;
   const noAnswer = c.applied || 0, rejected = c.rejected || 0;
   const offers = c.offered || 0, working = c.working || 0, inProgress = c.interviewing || 0, noOffer = c.interview_rejected || 0;
-  const interviews = offers + working + inProgress + noOffer;
-  return { interested, apps, noAnswer, rejected, interviews, other, offers, working, inProgress, noOffer };
+  return { interested, apps, noAnswer, rejected, other, offers, working, inProgress, noOffer };
 }
 
 // English labels follow the count: "1 offer", "2 offers" (Chinese has no plural)
 const plur = (n, zh, one, many) => T(zh, n === 1 ? one : many);
 
-function PipelineChart({ p, titleId, eqId }) {
-  const wrapRef = useRef(null);
-  const [W, setW] = useState(0);
-  useEffect(() => {
-    const el = wrapRef.current; if (!el) return;
-    setW(Math.floor(el.clientWidth));
-    // the drawing is laid out at the container's own width, one unit per pixel, so text never scales down with it
-    const ro = new ResizeObserver(entries => setW(Math.floor(entries[0].contentRect.width)));
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, []);
-  const w = W || 600;
-  // every length in the drawing is a multiple of k, the page's scale (root font size / 16), so the chart grows with
-  // the rest of the page on wide screens and its words stay the size of the words around it
-  const k = parseFloat(getComputedStyle(document.documentElement).fontSize) / 16 || 1;
-  // three widths: wide (the source's label left of it), middle, and narrow — a phone, where three columns of labels do
-  // not fit side by side, so the source's label moves to a line above the drawing and the left margin goes
-  const wide = w >= 640 * k, narrow = w < 480 * k;
-  const H = (wide ? 260 : narrow ? 250 : 220) * k, nw = 12 * k, gap = 6 * k, minH = 6 * k;
-  const top0 = narrow ? 28 * k : 0;
-  const L = (wide ? 104 : narrow ? 8 : 88) * k, R = (wide ? 128 : 112) * k;
-  const x0 = L, x2 = w - R - nw, x1 = Math.round((x0 + x2) / 2);
-  const plotH = H - top0;
-  const unit = p.apps ? Math.min(40 * k, (plotH - 16 * k) / p.apps) : 0;
-  const hOf = n => n > 0 ? Math.max(n * unit, minH) : 0;
-  const stack = (nodes, center) => {
-    const list = nodes.filter(n => n.n > 0).map(n => ({ ...n, h: hOf(n.n) }));
-    const total = list.reduce((a, n) => a + n.h, 0) + gap * Math.max(0, list.length - 1);
-    let y = Math.max(top0, Math.min(H - total, center - total / 2));
-    list.forEach(n => { n.y = y; y += n.h + gap; });
-    return list;
-  };
-  const srcH = hOf(p.apps), srcY = top0 + (plotH - srcH) / 2;
-  const col1 = stack([
-    { id:'noanswer',   n:p.noAnswer,   kind:'unk', label:T('未回复','No reply yet') },
-    { id:'rejected',   n:p.rejected,   kind:'end', label:T('已结束','Closed') },
-    { id:'interviews', n:p.interviews, kind:'fwd', label:plur(p.interviews, '面试', 'Interview', 'Interviews') },
-    { id:'other',      n:p.other,      kind:'unk', label:T('其他状态','Other status') },
-  ], top0 + plotH / 2);
-  const iv = col1.find(n => n.id === 'interviews');
-  const col2 = iv ? stack([
-    { id:'offers',     n:p.offers,     kind:'fwd', label:plur(p.offers, 'Offer', 'Offer', 'Offers') },
-    { id:'working',    n:p.working,    kind:'fwd', label:T('在职','Working') },
-    { id:'inprogress', n:p.inProgress, kind:'unk', label:T('进行中','In progress') },
-    { id:'nooffer',    n:p.noOffer,    kind:'end', label:T('无 Offer','No offer') },
-  ], iv.y + iv.h / 2) : [];
-  const band = (xa, ya, ha, xb, yb, hb) => {
-    const mx = (xa + xb) / 2;
-    return `M${xa},${ya} C${mx},${ya} ${mx},${yb} ${xb},${yb} L${xb},${yb + hb} C${mx},${yb + hb} ${mx},${ya + ha} ${xa},${ya + ha}Z`;
-  };
-  // a link leaves its source as a slice of exactly n units, so the slices of one node add up to the node
-  const links = (src, sy, targets, xa, xb) => { let y = sy; return targets.map(t => { const hs = t.n * (src ? unit : 0); const d = band(xa, y, hs, xb, t.y, t.h); y += hs; return { d, kind: t.kind === 'fwd' ? 'link-fwd' : 'link-end', id: t.id, node: t }; }); };
-  const l1 = links(true, srcY, col1, x0 + nw, x1);
-  const l2 = iv ? links(true, iv.y, col2, x1 + nw, x2) : [];
-  // the source's label: the count over the word, right-aligned beside its bar
-  const label = (x, y, n, word, anchor) => (
-    <>
-      <text className="n" x={x} y={y} textAnchor={anchor}>{n}</text>
-      <text className="w" x={x} y={y + 16 * k} textAnchor={anchor}>{word}</text>
-    </>
-  );
-  // a node's label: the count and the word on one line beside the node, so a column of labels needs a third less height
-  const nodeLabel = (x, y, n, word) => <text x={x} y={y}><tspan className="n">{n}</tspan><tspan className="w" dx={6 * k}>{word}</tspan></text>;
-  const pct = n => p.apps ? Math.round(n / p.apps * 100) : 0;
-  const tipOf = n => T(`${n.label}：${n.n} 条，占全部申请的 ${pct(n.n)}%`, `${n.label}: ${n.n} of ${p.apps} applications (${pct(n.n)}%)`);
-  const nodeRect = (x, n) => (
-    <>
-      <rect x={x} y={n.y} width={nw} height={n.h} rx="2" className={`${n.kind} node-${n.id}`}><title>{tipOf(n)}</title></rect>
-      {n.kind === 'unk' && <rect x={x + .5} y={n.y + .5} width={nw - 1} height={Math.max(0, n.h - 1)} rx="2" className="unk-edge" />}
-    </>
-  );
-  // Labels in one column never run into each other. A one-line label is about 16 units tall, so consecutive labels
-  // keep 24 units between their baselines (40 for the two-line labels of the middle column on a phone, where one line
-  // would run into the next column): each label starts at the middle of its node, is moved down past the one above,
-  // then, if the last one would leave the drawing, they are moved back up. With a handful of applications nothing
-  // moves; with dozens, thin nodes sit close together and their labels used to overlap.
-  const spread = (col, twoLine) => {
-    const step = (twoLine ? 40 : 24) * k, low = H - (twoLine ? 22 : 6) * k;
-    const ys = col.map(n => Math.max(top0 + 14 * k, Math.min(low, n.y + n.h / 2 + (twoLine ? -3 : 5) * k)));
-    for (let i = 1; i < ys.length; i++) ys[i] = Math.max(ys[i], ys[i - 1] + step);
-    for (let i = ys.length - 1; i >= 0; i--) ys[i] = Math.min(ys[i], i === ys.length - 1 ? low : ys[i + 1] - step);
-    return ys;
-  };
-  const ly1 = spread(col1, narrow), ly2 = spread(col2, false);
+// One bar "Where all of them stand": a part for every state that has applications, and every count written under it.
+// Talking, Offer and the two ends of the usual path show at 0 too; Working, Closed after interview and a status this
+// version does not know show only when there are any.
+function standRows(p) {
+  return [
+    { id:'noanswer', n:p.noAnswer,   label:T('未回复','No reply yet') },
+    { id:'talking',  n:p.inProgress, label:T('沟通中','Talking') },
+    { id:'offer',    n:p.offers,     label:plur(p.offers, 'Offer', 'Offer', 'Offers') },
+    { id:'working',  n:p.working,    label:T('在职','Working'), rare:true },
+    { id:'after',    n:p.noOffer,    label:T('面试后结束','Closed after interview'), rare:true },
+    { id:'closed',   n:p.rejected,   label:T('已结束','Closed') },
+    { id:'other',    n:p.other,      label:T('其他状态','Other status'), rare:true },
+  ].filter(r => r.n > 0 || !r.rare);
+}
+
+function StandBar({ p }) {
+  const rows = standRows(p);
   return (
-    <div className="sankey" ref={wrapRef}>
-      {W > 0 && (
-        <svg viewBox={`0 0 ${w} ${H}`} width={w} height={H} role="img" aria-labelledby={`${titleId} ${eqId}`}>
-          <defs>
-            <pattern id="docket-hatch" patternUnits="userSpaceOnUse" width="7" height="7" patternTransform="rotate(135)">
-              <rect width="7" height="7" fill="var(--paper)" />
-              <rect width="3" height="7" className="hatch-bar" />
-            </pattern>
-          </defs>
-          {l1.map(l => <path key={'a' + l.id} d={l.d} className={`${l.kind} link-${l.id}`}><title>{tipOf(l.node)}</title></path>)}
-          {l2.map(l => <path key={'b' + l.id} d={l.d} className={`${l.kind} link-${l.id}`}><title>{tipOf(l.node)}</title></path>)}
-          <rect x={x0} y={srcY} width={nw} height={srcH} rx="2" className="src"><title>{T(`申请：${p.apps} 条`, `Applications: ${p.apps}`)}</title></rect>
-          {narrow
-            ? <text x={x0} y={18 * k}><tspan className="n">{p.apps}</tspan><tspan className="w" dx={6 * k}>{T('申请', p.apps === 1 ? 'application' : 'applications')}</tspan></text>
-            : label(x0 - 8 * k, srcY + srcH / 2 - 2 * k, p.apps, T('申请', p.apps === 1 ? 'Application' : 'Applications'), 'end')}
-          {col1.map((n, i) => <React.Fragment key={n.id}>{nodeRect(x1, n)}{narrow ? label(x1 + nw + 8 * k, ly1[i], n.n, n.label, 'start') : nodeLabel(x1 + nw + 8 * k, ly1[i], n.n, n.label)}</React.Fragment>)}
-          {col2.map((n, i) => <React.Fragment key={n.id}>{nodeRect(x2, n)}{nodeLabel(x2 + nw + 8 * k, ly2[i], n.n, n.label)}</React.Fragment>)}
-        </svg>
-      )}
+    <div className="stand">
+      <p className="stand-total"><b>{p.apps}</b> {T('条申请', p.apps === 1 ? 'application' : 'applications')}</p>
+      <div className="stand-bar" aria-hidden="true">
+        {rows.filter(r => r.n > 0).map(r => <span key={r.id} className={`stand-${r.id}`} style={{ flexGrow: r.n }}></span>)}
+      </div>
+      <ul className="stand-list">
+        {rows.map(r => <li key={r.id} data-state={r.id}><i className={`stand-${r.id}`} aria-hidden="true"></i><b>{r.n}</b> <span>{r.label}</span></li>)}
+      </ul>
     </div>
   );
 }
@@ -3296,8 +3217,8 @@ function InsightsTab({ jobs, regionName, onWorking, onAdd, desk }) {
     : T('把在职岗位的状态设为「在职·计工时」，填上入职日期和每周工时，这里才开始计数。','Set a job to Working (CEC hours) with a start date and weekly hours to start counting.');
 
   const p = pipelineCounts(tracked);
-  const eq1 = p.noAnswer + p.rejected + p.interviews + p.other;
-  const eq2 = p.offers + p.working + p.inProgress + p.noOffer;
+  const states = standRows(p);   // the bar, the table and the check below it name the same states in the same order
+  const sum = states.reduce((a, r) => a + r.n, 0);
   const mark = (a, b) => a === b ? <span className="ok">✓</span> : <span className="bad">{T(`✗ 差 ${Math.abs(a - b)}`, `✗ off by ${Math.abs(a - b)}`)}</span>;
   const share = n => p.apps ? Math.round(n / p.apps * 100) + '%' : '—';
 
@@ -3366,38 +3287,27 @@ function InsightsTab({ jobs, regionName, onWorking, onAdd, desk }) {
           <div className="insights-grid">
           <section className="chart" aria-labelledby="pipe-h">
             <div className="ch-head">
-              <h2 id="pipe-h">{T('申请进展','Applications')}</h2>
+              <h2 id="pipe-h">{T('现在各在哪一步','Where all of them stand')}</h2>
               <div className="seg" role="group" aria-label={T('显示方式','Show as')}>
                 <button type="button" aria-pressed={view === 'chart'} onClick={() => setView('chart')}>{T('图','Chart')}</button>
                 <button type="button" aria-pressed={view === 'table'} onClick={() => setView('table')}>{T('表','Table')}</button>
               </div>
             </div>
             {view === 'chart' ? (
-              p.apps > 0 ? <PipelineChart p={p} titleId="pipe-h" eqId="pipe-eq" /> : <p className="hint">{T('还没有投出去的申请。','No applications sent yet.')}</p>
+              p.apps > 0 ? <StandBar p={p} /> : <p className="hint">{T('还没有投出去的申请。','No applications sent yet.')}</p>
             ) : (
               <div className="tablewrap">
                 <table className="data">
                   <thead><tr><th scope="col">{T('阶段','Stage')}</th><th scope="col" className="num">{T('申请数','Applications')}</th><th scope="col" className="num">{T('占比','Share')}</th></tr></thead>
                   <tbody>
                     <tr><td>{T('申请','Applications')}</td><td className="num">{p.apps}</td><td className="num">{share(p.apps)}</td></tr>
-                    <tr><td className="sub">{T('未回复','No reply yet')}</td><td className="num">{p.noAnswer}</td><td className="num">{share(p.noAnswer)}</td></tr>
-                    <tr><td className="sub">{T('已结束','Closed')}</td><td className="num">{p.rejected}</td><td className="num">{share(p.rejected)}</td></tr>
-                    <tr><td className="sub">{T('面试','Interviews')}</td><td className="num">{p.interviews}</td><td className="num">{share(p.interviews)}</td></tr>
-                    <tr><td className="sub sub2">{T('Offer','Offers')}</td><td className="num">{p.offers}</td><td className="num">{share(p.offers)}</td></tr>
-                    <tr><td className="sub sub2">{T('在职','Working')}</td><td className="num">{p.working}</td><td className="num">{share(p.working)}</td></tr>
-                    <tr><td className="sub sub2">{T('进行中','In progress')}</td><td className="num">{p.inProgress}</td><td className="num">{share(p.inProgress)}</td></tr>
-                    <tr><td className="sub sub2">{T('无 Offer','No offer')}</td><td className="num">{p.noOffer}</td><td className="num">{share(p.noOffer)}</td></tr>
-                    {p.other > 0 && <tr><td className="sub">{T('其他状态','Other status')}</td><td className="num">{p.other}</td><td className="num">{share(p.other)}</td></tr>}
-                    <tr><td>{T('还没投','Not sent yet')}</td><td className="num">{p.interested}</td><td className="num">—</td></tr>
+                    {states.map(r => <tr key={r.id} data-state={r.id}><td className="sub">{r.label}</td><td className="num">{r.n}</td><td className="num">{share(r.n)}</td></tr>)}
                   </tbody>
                 </table>
               </div>
             )}
-            <p className={eq1 === p.apps && eq2 === p.interviews ? 'sr-only' : 'chart-eq'} id="pipe-eq">
-              {T(`${p.apps} 条申请 = ${p.noAnswer} 未回复 + ${p.rejected} 已结束 + ${p.interviews} 面试`, `${p.apps} ${p.apps === 1 ? 'application' : 'applications'} = ${p.noAnswer} no reply yet + ${p.rejected} closed + ${p.interviews} ${p.interviews === 1 ? 'interview' : 'interviews'}`)}
-              {p.other > 0 ? T(` + ${p.other} 其他状态`, ` + ${p.other} other status`) : ''} {mark(eq1, p.apps)}
-              {' · '}
-              {T(`${p.interviews} 面试 = ${p.offers} Offer + ${p.working} 在职 + ${p.inProgress} 进行中 + ${p.noOffer} 无 Offer`, `${p.interviews} ${p.interviews === 1 ? 'interview' : 'interviews'} = ${p.offers} ${p.offers === 1 ? 'offer' : 'offers'} + ${p.working} working + ${p.inProgress} in progress + ${p.noOffer} no offer`)} {mark(eq2, p.interviews)}
+            <p className={sum === p.apps ? 'sr-only' : 'chart-eq'} id="pipe-eq">
+              {T(`${p.apps} 条申请`, `${p.apps} ${p.apps === 1 ? 'application' : 'applications'}`)} = {states.map(r => `${r.n} ${r.label}`).join(' + ')} {mark(sum, p.apps)}
             </p>
           </section>
 

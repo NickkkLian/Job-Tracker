@@ -299,6 +299,10 @@ textarea.ghost-in{margin-top:0}
 
 /* ───── numbers: figures on the page, one size ───── */
 .month-line h2,.insights-extra>summary,.insights-view .ch-head h2,.insights-side .card-head h2{font-size:1.125rem;font-weight:700}
+/* "Where all of them stand" and the Chart / Table switch share a line on a 390 px phone */
+.insights-view .ch-head{column-gap:.5rem}.insights-view .ch-head .seg button{padding-inline:.625rem}
+/* the table fits a phone: all three columns show, a long state name takes two lines */
+@media (max-width:479px){.insights-view table.data th,.insights-view table.data td{padding-inline:.625rem;white-space:normal}.insights-view table.data thead th{letter-spacing:0}.insights-view table.data td.sub{padding-left:1.25rem}}
 .month-figures{background:none;box-shadow:none;padding:0;gap:.5rem 3rem}
 .month-figures>li,.month-figures>li+li{display:grid;gap:.125rem;padding:0;border:0}
 .month-figures b,.insights-view .stat .big{font-size:2rem;font-weight:700;line-height:1.15;letter-spacing:-.02em}

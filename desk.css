@@ -328,16 +328,22 @@ mark,.your-mark{color:var(--on-highlighter);background:var(--highlighter);border
 .honest :focus-visible{outline-color:var(--focus)}
 .insights-view .plate-head .btn{margin-inline-start:0}
 
-/* the pipeline chart: ink for what was sent, the accent for what moves forward, grey for what ended or is unknown */
-.sankey .n{font:600 1rem/1 var(--font-serif);fill:var(--text)}
-.sankey .w{font:400 .8125rem/1 var(--font-serif);fill:var(--text-2)}
-.sankey text{stroke:var(--surface);stroke-width:.25rem}
-.sankey .src{fill:var(--text)}
-.sankey .fwd{fill:var(--accent)}
-.sankey .end,.sankey .hatch-bar{fill:var(--border-input)}
-.sankey .unk-edge{stroke:var(--border-input)}
-.sankey .link-fwd{fill:var(--accent);fill-opacity:.3}
-.sankey .link-end{fill:var(--border-input);fill-opacity:.22}
+/* Numbers: one bar of where every application stands, its counts under it */
+.stand-total{margin:0 0 .5rem;font-size:.875rem;color:var(--text-2)}
+.stand-total b{font-size:1.5rem;font-weight:700;color:var(--text);font-variant-numeric:tabular-nums}
+.stand-bar{display:flex;gap:.125rem;height:1.75rem;border-radius:.375rem;overflow:hidden}
+.stand-bar>span{flex-basis:0;min-width:.375rem}
+.stand-list{display:flex;flex-wrap:wrap;gap:.75rem 1.75rem;margin:1rem 0 0;padding:0;list-style:none}
+.stand-list li{display:flex;align-items:center;gap:.5rem;font-size:.9375rem}
+.stand-list i{flex:none;width:.875rem;height:.875rem;border-radius:.1875rem}
+.stand-list b{font-size:1.125rem;font-variant-numeric:tabular-nums}
+.stand-noanswer{background:repeating-linear-gradient(135deg,var(--border-input) 0 .1875rem,var(--surface) .1875rem .4375rem);box-shadow:inset 0 0 0 .0625rem var(--border-input)}
+.stand-talking{background:color-mix(in srgb,var(--accent) 50%,var(--surface))}
+.stand-offer{background:var(--accent)}
+.stand-working{background:var(--success)}
+.stand-after{background:var(--warning)}
+.stand-closed{background:var(--border-input)}
+.stand-other{box-shadow:inset 0 0 0 .125rem var(--text)}
 
 /* touch screens have no keyboard to show shortcuts for */
 @media (hover:none){.keyboard-help{display:none}}

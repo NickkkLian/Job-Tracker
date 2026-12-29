@@ -125,6 +125,7 @@ try{
   await p.until("document.querySelector('.month-figures')");
   assert.equal(await p.eval("Number(document.querySelector('.month-figures b').textContent)"),expected);
   assert.match(await p.eval("document.querySelector('#pipe-eq').textContent"),/^264 applications =/);
+  assert.equal(await p.eval("[...document.querySelectorAll('.stand-list b')].reduce((sum,b)=>sum+Number(b.textContent),0)"),264,'the counts under the bar add up to the applications');
   assert.equal(await writes(p),0);
  },{'data/apply-kits.json':kits,'data/apply-kit-progress.json':progress});
  // 2026-12-26: a sent kit with no record was listed in every country, and the menu counted saved jobs where the page counts sent ones
@@ -143,8 +144,26 @@ try{
   await p.eval("[...document.querySelectorAll('a[href]')].find(a=>a.getAttribute('href')==='?tab=insights').click()");
   await p.until("document.querySelector('#pipe-eq')");
   assert.match(await p.eval("document.querySelector('#pipe-eq').textContent"),/^2 applications =/);
+  assert.equal(await p.eval("[...document.querySelectorAll('.stand-list b')].reduce((sum,b)=>sum+Number(b.textContent),0)"),2,'the counts under the bar add up to the applications');
   assert.equal(await writes(p),0);
  },{'data/apply-kits.json':[...kits,kit('gone',{region:'canada',id:'odd'})],'data/apply-kit-progress.json':[...progress,{id:'gone',outcome:'withdrawn',outcomeDate:day(3),outcomeNote:''}],'data/china_jobs.json':[
   {id:'cn1',company:'Example Bank',role:'Analyst',status:'rejected',dateAdded:at(9)},{id:'cn2',company:'Example Soft',role:'Tester',status:'offered',dateAdded:at(8)},{id:'cn3',company:'Example Shop',role:'Clerk',status:'interested',dateAdded:at(7)}]});
+ await scenario('the bar and the table name the same states in the same order with the same counts, in both languages',async p=>{
+  await p.eval("[...document.querySelectorAll('a[href]')].find(a=>a.getAttribute('href')==='?tab=insights').click()");
+  await p.until("document.querySelector('.stand-list')");
+  const view=n=>p.eval(`document.querySelectorAll('.insights-view .ch-head .seg button')[${n}].click()`);
+  for(const words of [['No reply yet','Talking','Offer','Working','Closed after interview','Closed'],['未回复','沟通中','Offer','在职','面试后结束','已结束']]){
+   const bar=await p.eval("[...document.querySelectorAll('.stand-list li')].map(l=>[l.querySelector('span').textContent,l.querySelector('b').textContent])");
+   // every label is one of the six words, in their order (a rare state with nothing in it is not listed)
+   const at=bar.map(r=>words.indexOf(r[0]==='Offers'?'Offer':r[0]));
+   assert.ok(bar.length>=3&&at.every((n,i)=>n>=0&&(!i||n>at[i-1])),JSON.stringify(bar));
+   await view(1);await p.until("document.querySelector('.tablewrap tbody')");
+   const rows=await p.eval("[...document.querySelectorAll('.tablewrap tbody tr')].map(r=>[r.cells[0].textContent,r.cells[1].textContent])");
+   assert.deepEqual(rows.slice(1),bar,'after the total, the table is the bar row for row');
+   assert.equal(Number(rows[0][1]),bar.reduce((sum,r)=>sum+Number(r[1]),0));
+   await view(0);await p.until("document.querySelector('.stand-list')");
+   if(words[0]==='No reply yet'){await p.click('.topbar [data-suite-entry=language], .topbar [aria-label*="中文"], .topbar [aria-label*="anguage"]');await p.until("document.querySelector('.stand-list span').textContent==='未回复'");}
+  }
+ });
 }finally{await browser.close();}
 console.log(`Today browser: ${passed} passed; ${failed} failed.`);process.exitCode=failed?1:0;
