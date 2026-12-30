@@ -465,14 +465,14 @@ function InterviewMeeting({ details, doc, rows, job, edit, go }) {
   </section>;
 }
 
-function InterviewPreviews({ title, rows, type, industry, size }) {
-  const result = Interviews.nearby(rows, type, industry, size);
-  const shown = result.rows.slice(0, 3);
+function InterviewPreviews({ title, rows, type, industry, size, company }) {
+  const result = Interviews.nearby(rows, type, industry, size, company);
+  const shown = [...result.own, ...result.rows].slice(0, 3);
   const generic = type === 'ask' && result.exact
     ? rows.filter(row => row.type === 'ask' && Interviews.matches(row, 'any', size) && !shown.includes(row)).slice(0, 3 - shown.length)
     : [];
   return <section><h2 className="iv-h">{title}</h2>
-    {!result.exact && <p className="hint">{shown.length
+    {!result.exact && !result.own.length && <p className="hint">{shown.length
       ? T('没有匹配的资料，以下是最接近的例子。', 'No matching material. These are the closest examples.')
       : T('还没有这类资料。', 'No material for this yet.')}</p>}
     {shown.length > 0 && <InterviewPlainRows rows={[...shown, ...generic]}
@@ -489,8 +489,9 @@ function InterviewPanel({ job, iv, go }) {
   const details = Interviews.details(doc, job), { industry, size, step } = details;
   const picked = interviewQuestionsFor(rows, job, details);
   const edit = (key, value) => iv.update('apps', job.id, { [key]: value }, 500);
-  const result = rows && industry && size ? Interviews.nearby(rows, 'process', industry, size) : null;
-  const [primary, ...other] = result?.rows || [];
+  const result = rows && industry && size ? Interviews.nearby(rows, 'process', industry, size, job.company) : null;
+  const ownSteps = (result?.own || []).filter(row => row.steps.length), ownText = ownSteps.length ? null : result?.own[0];
+  const [primary, ...other] = [...ownSteps, ...(result?.rows || [])];
   return <div className="iv-panel">
     <InterviewMeeting details={details} doc={doc} rows={picked} job={job} edit={edit} go={go}/>
     <section className="part">
@@ -509,10 +510,11 @@ function InterviewPanel({ job, iv, go }) {
       {!rows ? <InterviewReadStatus iv={iv} kind="bank"/> : !result ? <p className="hint">
         {T('选择行业和规模，查看流程和面试题。', 'Choose an industry and size to see steps and questions.')}
       </p> : <>
-        {!result.exact && <p className="hint">{primary
+        {ownText && <div className="iv-own"><InterviewProcess row={ownText}/></div>}
+        {!result.exact && !ownSteps.length && <p className="hint">{primary
           ? T('没有匹配的流程，以下是最接近的例子。', 'No matching process. Here is the closest example.')
           : T('还没有面试流程资料。', 'No hiring process is available yet.')}</p>}
-        {primary && <InterviewProcess row={primary} timeline step={result.exact ? step : ''} showPlace/>}
+        {primary && <InterviewProcess row={primary} timeline step={result.exact || ownSteps.length ? step : ''} showPlace/>}
         {other.length > 0 && <InterviewFirms rows={other.slice(0, 2)} showPlace key={industry + size}/>}
       </>}
     </section>
@@ -526,8 +528,8 @@ function InterviewPanel({ job, iv, go }) {
           key={industry + size}/>
       </section>
       <div className="two">
-        <InterviewPreviews title={T('有哪些不同', 'What is different')} type="difference" rows={rows} industry={industry} size={size}/>
-        <InterviewPreviews title={T('可以问他们', 'Ask them')} type="ask" rows={rows} industry={industry} size={size}/>
+        <InterviewPreviews title={T('有哪些不同', 'What is different')} type="difference" rows={rows} industry={industry} size={size} company={job.company}/>
+        <InterviewPreviews title={T('可以问他们', 'Ask them')} type="ask" rows={rows} industry={industry} size={size} company={job.company}/>
       </div>
     </>}
   </div>;

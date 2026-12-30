@@ -198,14 +198,22 @@ const Interviews = (() => {
   }
   const matches = (row, industry, size) => row.where.some(([i, s]) =>
     (!industry || i === industry) && (!size || s === 'any' || s === size));
-  function nearby(rows, type, industry, size) {
-    const candidates = rows.filter(row => row.type === type);
+  const plainName = name => String(name || '').toLowerCase().replace(/\(.*?\)/g, ' ').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+  // "RBC" and "RBC Dominion Securities" are one employer; "Vancouver" and "Vancouver Coastal Health" are not
+  function sameEmployer(one, two) {
+    const [short, long] = [plainName(one), plainName(two)].sort((a, b) => a.length - b.length);
+    return !!short && (short === long || (long.startsWith(short + ' ') && (short.includes(' ') || short.length <= 5)));
+  }
+  function nearby(rows, type, industry, size, company = '') {
+    const all = rows.filter(row => row.type === type);
+    const own = all.filter(row => sameEmployer(row.employer, company));
+    const candidates = all.filter(row => !own.includes(row));
     const exact = candidates.filter(row => matches(row, industry, size));
     const ranked = list => list.map(row => ({ row, score: place(row, industry, size) }))
       .sort((a, b) => b.score - a.score || Number(!!a.row.only_step) - Number(!!b.row.only_step));
-    if (exact.length) return { exact: true, rows: ranked(exact).map(({ row }) => row) };
+    if (exact.length) return { own, exact: true, rows: ranked(exact).map(({ row }) => row) };
     const fallback = ranked(candidates);
-    return { exact: false, rows: fallback.filter(item => item.score === fallback[0].score).map(({ row }) => row) };
+    return { own, exact: false, rows: fallback.filter(item => item.score === fallback[0].score).map(({ row }) => row) };
   }
   const markOf = (doc, id) => entry(doc, 'marks', id)?.mark;
   function round(rows, doc) {
@@ -215,5 +223,5 @@ const Interviews = (() => {
   }
 
   return { choose, families, BANK_PATH, PRACTICE_PATH, emptyPractice, parseBank, parsePractice, mergePractice,
-    entry, update, details, matches, nearby, markOf, round };
+    entry, update, details, matches, nearby, sameEmployer, markOf, round };
 })();

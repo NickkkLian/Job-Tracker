@@ -193,3 +193,16 @@ test('the public app contains only the 24 fictional rows and refuses a bank file
   scanBankText('const leaked = ' + JSON.stringify({ rows }), id => probe.add(id));
   assert.equal(probe.size, 31);
 });
+
+test('rows of the same employer come first, and only a real match counts', () => {
+  assert.ok(Interviews.sameEmployer('RBC, Toronto', 'RBC'));
+  assert.ok(Interviews.sameEmployer('Example Media Canada (Vancouver)', 'Example Media Canada'));
+  assert.ok(!Interviews.sameEmployer('Vancouver', 'Vancouver Coastal Health'));
+  assert.ok(!Interviews.sameEmployer('', 'Example'));
+  const row = (id, employer, industry) => ({ id, type: 'process', employer, where: [[industry, 'large']], steps: [] });
+  const rows = [row('near', 'Other Bank', 'banking'), row('own', 'Example Bank, Toronto', 'retail')];
+  const found = Interviews.nearby(rows, 'process', 'banking', 'large', 'Example Bank');
+  assert.deepEqual([...found.own].map(r => r.id), ['own']);
+  assert.deepEqual([...found.rows].map(r => r.id), ['near']);
+  assert.equal(Interviews.nearby(rows, 'process', 'banking', 'large').own.length, 0);
+});
