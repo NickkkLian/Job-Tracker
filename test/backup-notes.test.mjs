@@ -5,13 +5,14 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 
 const read = n => fs.readFileSync(new URL('../assets/' + n, import.meta.url), 'utf8');
+const practice = 'data/interview-practice.json';
 const base = {
   'data/canada_jobs.json': '[]', 'data/apply-kits.json': '[]', 'data/apply-kit-progress.json': '[]',
   'data/files/canada_1_resume.pdf': '%PDF-1.4 x', 'data/apply-kits/example/resume.pdf': '%PDF-1.4 y',
 };
 
 // the app's own backup code against a made-up repository that answers like the GitHub contents API
-async function backup(repo) {
+async function tool(repo) {
   const window = { HubSettingsContract: { complete: c => !!(c.owner && c.repo && c.token), SettingsError: class extends Error { constructor(code) { super(code); this.code = code; } } } };
   const fetch = async url => {
     const p = decodeURIComponent(new URL(url).pathname.split('/contents/')[1]), under = Object.keys(repo).filter(k => k.startsWith(p + '/'));
@@ -22,15 +23,17 @@ async function backup(repo) {
   };
   const context = vm.createContext({
     window, HubSettingsContract: window.HubSettingsContract, fetch, TextEncoder, TextDecoder, Uint8Array, crypto: globalThis.crypto, atob, btoa, URL,
-    PATHS: { applyProgress: 'data/apply-kit-progress.json' }, REGIONS: [{ id: 'canada' }],
+    PATHS: { applyProgress: 'data/apply-kit-progress.json', interviewPractice: practice }, REGIONS: [{ id: 'canada' }],
     ApplyKits: { path: 'data/apply-kits.json', validate() {}, validateProgress() {} }, SuiteSettingsHelpers: {},
   });
   vm.runInContext(read('settings-standard/backup.js'), context);
   context.SuiteBackup = window.SuiteBackup;
+  vm.runInContext(fs.readFileSync(new URL('../src/interviews.js', import.meta.url), 'utf8'), context);
   vm.runInContext(read('job-backup.js'), context);
-  const made = await (await window.createJobBackup({ app: 'Job-Tracker', connection: () => ({ owner: 'o', repo: 'r', token: 't' }), language: () => 'en' })).backup();
-  return Array.from(made.files, f => f.path).sort();
+  return window.createJobBackup({ app: 'Job-Tracker', connection: () => ({ owner: 'o', repo: 'r', token: 't' }), language: () => 'en' });
 }
+const paths = made => Array.from(made.files, f => f.path).sort();
+const backup = async repo => paths(await (await tool(repo)).backup());
 
 test('a note file beside the PDF files is kept in the backup', async () => {
   for (const note of ['data/files/NOTE.txt', 'data/apply-kits/example/NOTE.txt'])
@@ -40,4 +43,17 @@ test('a note file beside the PDF files is kept in the backup', async () => {
 test('a file type the backup does not know still stops it', async () => {
   for (const other of ['data/files/tool.exe', 'data/apply-kits/example/page.html'])
     await assert.rejects(backup({ ...base, [other]: 'x' }));
+});
+
+test('interview practice is part of the backup, and a damaged file of it stops the backup', async () => {
+  const good = '{"version":1,"apps":{},"marks":{"q1":{"mark":"good"}},"answers":{}}';
+  assert.deepEqual(await backup({ ...base, [practice]: good }), [...Object.keys(base), practice].sort());
+  await assert.rejects(backup({ ...base, [practice]: '[]' }));
+});
+
+test('a backup made before interview practice existed can still be restored', async () => {
+  const made = JSON.parse(JSON.stringify(await (await tool(base)).backup()));
+  assert.ok(made.absentPaths.includes(practice));
+  made.absentPaths = made.absentPaths.filter(p => p !== practice);
+  assert.equal((await (await tool(base)).stage(made)).files.length, Object.keys(base).length);
 });

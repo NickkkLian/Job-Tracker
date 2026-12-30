@@ -18,3 +18,12 @@ The header keeps save state visible across pages. “Saved HH:MM” appears afte
 Failures show a plain reason and Retry, while keeping the last successful time. Multiple files are combined so
 one saved file cannot conceal another pending or failed save. Offline text distinguishes matching PDF recovery
 bytes kept in this browser from edits held only in the current page. Form drafts still need their Save action.
+
+## Interview files
+
+Connect your private GitHub data repository in Settings. Add `data/interview-bank.json` to that repository to use Interviews. The app reads the bank when Interviews, an application’s Interview tab, or practice opens, and keeps it in memory for the visit.
+
+- `data/interview-bank.json` is read-only. It has `version` (currently 1), `made` (the date the bank was built), and `rows`. Rows have a stable `id`, `type` (`question`, `process`, `difference`, `ask`, or `rule`), `text`, and `where` (industry and size pairs). Questions carry `topic`, `families` when present, `weight`, `n` (the total source count), optional `named` employer, and the answer guidance `shows`, `sinks`, and `model`. Process rows carry `steps` (each with a `name` and optional `note`), `length`, and may flag `only_step` for a single stage. The `sources` list links up to three examples with their evidence type and date when available. The app uses the Git Blobs API when the Contents API omits the file content.
+- `data/interview-practice.json` has `version: 1` and three maps. `apps` is keyed by application ID. Its fields are `industry`, `size`, `at` (a local date and time), `how` (`phone`, `video`, `in_person`, or `recorded`), and `step` (free text). `marks` is keyed by question ID and stores `mark` (`again` or `good`) and `at` (an ISO timestamp). `answers` is keyed by question ID and stores `text` and `at` (an ISO timestamp). The first edit creates this file if it is missing. Changes use the shared header save status, three-way merge, and browser recovery for unacknowledged edits. Existing application records keep their existing shape.
+
+The offline demo at `?demo=1&tab=interviews` uses 24 fictional rows and keeps edits in memory.

@@ -86,6 +86,8 @@ function sampleJobs(region = 'canada') {
   const saved=Array.from({length:38},(_,i)=>({id:`demo-saved-${i}`,company:i===0?'Kittiwake Freight':savedCompanies[(i*5)%13],role:savedRoles[(i*3)%11],status:'interested',priority:`T${i%4+1}`,dateAdded:ago(i<8?35+i*4:2+i%25),location:savedPlaces[(i*2)%7],salaryRange:'$65k – $80k',applicationDeadline:i===0?day(9):'',postingUrl:i<3?`https://www.linkedin.com/jobs/view/900000000${i}`:`https://example.com/jobs/saved-${i}`,jdText:'SQL reporting and clear operational analysis.'}));
   const sentRoles=['Data Analyst','Product Analyst','Reporting Analyst','Business Analyst','Analytics Engineer','Operations Analyst','Junior Data Scientist'];
   const sent=Array.from({length:11},(_,i)=>({id:`demo-waiting-${i}`,company:['Maple Coast Bank','Clearwater Supply','Westport Research','Bayside Housing','Harrow & Vale'][i%5],role:sentRoles[(i*3)%7],status:'applied',priority:'T2',dateAdded:ago(3+i*3),appliedAt:ago(2+i*3+(i===10?8:0)),location:savedPlaces[(i*3+1)%7],salaryRange:'$70k – $85k',applicationDeadline:''}));
+  Object.assign(sent[0], { status: 'interviewing', role: 'Client Advisor', salaryRange: '$24 – $27 an hour' });
+  sent[2].appliedAt = ago(26);
   // a few saved rows carry the optional fields a preparation tool writes: ready to send, waiting for the person, held back
   const prepared={2:{prepared:day(-1),need:'account',company:'Seabrook Housing',applicationDeadline:day(5),postingUrl:'https://example.com/careers'},3:{prepared:day(-1),need:'ready'},5:{prepared:day(-2),need:'consent',applicationDeadline:day(13)},6:{prepared:day(-2),hold:'Pays under the floor set for this search'},7:{prepared:day(-2),hold:'The posting looks expired'}};
   saved.forEach((j,i)=>Object.assign(j,prepared[i]));
@@ -203,6 +205,7 @@ const PATHS = {
   chinaJobs:      'data/china_jobs.json',
   diagnosis:      'data/diagnosis.json',
   applyProgress:  'data/apply-kit-progress.json',
+  interviewPractice: Interviews.PRACTICE_PATH,
 };
 
 const KEY_TO_PATH = {
@@ -217,6 +220,7 @@ const KEY_TO_PATH = {
   'china:jobs':    PATHS.chinaJobs,
   diagnosis:       PATHS.diagnosis,
   applyProgress:   PATHS.applyProgress,
+  interviewPractice: PATHS.interviewPractice,
 };
 
 // Any region maps to data/<id>_jobs.json; adding a region needs no change here
@@ -259,7 +263,13 @@ function ghConfigured() {
 
 // A data file's content as the page holds it; a missing file reads as what the loaders give for it: [] or ''
 const isJsonPath = path => /\.json$/i.test(path);
-function parseFile(path, text) { return isJsonPath(path) ? (text ? JSON.parse(text) : []) : (text || ''); }
+function parseFile(path, text) {
+  if (path === PATHS.interviewPractice) return Interviews.parsePractice(text);
+  return isJsonPath(path) ? (text ? JSON.parse(text) : []) : (text || '');
+}
+const mergeFor = path => path === PATHS.interviewPractice
+  ? (base, theirs, ours, opts) => Interviews.mergePractice(SafeMerge.merge3, base, theirs, ours, opts)
+  : SafeMerge.merge3;
 
 // One read of a file, past the browser cache (a save merges against it): { text, sha }, or null when it does not exist
 async function ghFetchFile(path) {return HubSettingsRuntime.track(async()=>{/* settings workflow */
@@ -289,20 +299,28 @@ const unsavedKey = path => ghCfg().repo + '/' + path;
 async function ghRead(path) {return HubSettingsRuntime.track(async()=>{/* settings workflow */
   const { token, repo } = ghCfg();
   if (!token || !repo) return null;
+  const practice = path === PATHS.interviewPractice;
+  const connection = jobConnection;
+  const current = () => !practice || (connection === jobConnection && ghCfg().repo === repo);
   const f = await ghFetchFile(path);
+  if (!current()) throw new Error('Connection changed');
   const text = f ? f.text : null;
   baseCache[path] = parseFile(path, text);   // a .json file that does not parse throws here: not a read that worked
   if (f) shaCache[path] = f.sha; else delete shaCache[path];
-  const left = await UnsavedCopy.left(unsavedKey(path));   // of a page that was closed before GitHub had its edits
+  const key = unsavedKey(path);
+  const left = await UnsavedCopy.left(key);   // of a page that was closed before GitHub had its edits
+  if (!current()) throw new Error('Connection changed');
   if (!left) return text;
+  const merge = mergeFor(path);
   const file = baseCache[path], conflicts = [];
   const from = f && left.sent?.includes(f.sha) ? file : left.base;   // the file is a version that page sent itself and got no answer for: only later edits are unsaved
-  let now = SafeMerge.merge3(from, file, left.data, { conflicts });
+  let now = merge(from, file, left.data, { conflicts });
   // As in a normal save: only the derived resumeDb.txt keeps this page's copy without a question.
-  if (conflicts.length) now = SafeMerge.merge3(from, file, left.data, { pick: path === PATHS.resumeDb ? 'mine'
+  if (conflicts.length) now = merge(from, file, left.data, { pick: path === PATHS.resumeDb ? 'mine'
     : await SafeMerge.ask(conflicts.map(c => ({ ...c, path: [path, ...c.path] })), T) });
-  if (SafeMerge.same(now, file)) { UnsavedCopy.drop(unsavedKey(path)); return text; }
-  ghWrite(path, now).catch(dispatchSaveErr);
+  if (!current()) throw new Error('Connection changed');
+  if (SafeMerge.same(now, file)) { UnsavedCopy.drop(key); return text; }
+  ghWrite(path, now, practice ? { interviewConnection: connection } : {}).catch(dispatchSaveErr);
   return isJsonPath(path) ? JSON.stringify(now) : now;
 });}
 
@@ -346,37 +364,53 @@ function ghWrite(path, value, opts = {}) {
   if (q.waiting) { q.waiting.value = value; q.waiting.opts = opts; q.waiting.revision=revision; return q.waiting.done; }
   const w = { value, opts, revision };
   q.waiting = w;
-  w.done = q.chain.then(() => { if (q.waiting === w) q.waiting = null; return ghWriteNow(path, w.value, w.opts, q, w.revision); });
+  w.done = q.chain.then(async () => {
+    if (opts.delay) await new Promise(resolve => setTimeout(resolve, opts.delay));
+    if (q.waiting === w) q.waiting = null;
+    return ghWriteNow(path, w.value, w.opts, q, w.revision);
+  });
   q.chain = w.done.catch(() => {});
   return HubSettingsRuntime.track(()=>w.done);
 }
 
 async function ghWriteNow(path, value, opts, q, revision) {return HubSettingsRuntime.track(async()=>{/* settings workflow */
+  const current = () => !opts.interviewConnection || (opts.interviewConnection === jobConnection && ghConfigured());
+  if (!current()) return;
   const attempt=jobSaveStatus.start(path,revision);
   try{
   const { token, repo } = ghCfg();
   if (!token || !repo) throw new Error('GitHub not configured');
   const json = isJsonPath(path);
   const sent = SafeMerge.snapshot(value);
+  const merge = opts.interviewConnection ? mergeFor(path) : undefined;
   let remoteNow = null;
   const r = await SafeMerge.save({
-    data: sent, sha: shaCache[path] || null, base: path in baseCache ? baseCache[path] : null, T,
-    put: (d, sha, note) => ghPut(path, note(json ? JSON.stringify(d) : d), sha),
-    get: async () => {return HubSettingsRuntime.track(async()=>{/* settings workflow */ const f = await ghFetchFile(path); remoteNow = parseFile(path, f && f.text); return { json: remoteNow, sha: f ? f.sha : null }; });},
+    data: sent, sha: shaCache[path] || null, base: path in baseCache ? baseCache[path] : null, T, merge,
+    put: (d, sha, note) => {
+      if (!current()) throw new Error('Connection changed');
+      return ghPut(path, note(json ? JSON.stringify(d) : d), sha);
+    },
+    get: async () => {return HubSettingsRuntime.track(async()=>{/* settings workflow */
+      if (!current()) throw new Error('Connection changed');
+      const f = await ghFetchFile(path); remoteNow = parseFile(path, f && f.text);
+      return { json: remoteNow, sha: f ? f.sha : null };
+    });},
     askFn: opts.derived ? async () => 'mine'
       : (conflicts, t) => SafeMerge.ask(conflicts.map(c => ({ ...c, path: [path, ...c.path.map((p, i) => typeof p === 'object'
         ? { ...p, label: itemLabel(itemAt(remoteNow, c.path, i) || itemAt(sent, c.path, i)) || p.label } : p)] })), t),
   });
+  if (!current()) return;
   if (r.sha) shaCache[path] = r.sha; else delete shaCache[path];
   baseCache[path] = SafeMerge.snapshot(r.data);
   if (r.merged) {
-    if (q.waiting) {q.waiting.value = SafeMerge.rebase(sent, r.data, q.waiting.value);jobLatestWrites.set(path,{value:SafeMerge.snapshot(q.waiting.value),opts:q.waiting.opts});}
+    const rebase = next => merge ? merge(sent, r.data, next, { pick: 'mine' }) : SafeMerge.rebase(sent, r.data, next);
+    if (q.waiting) {q.waiting.value = rebase(q.waiting.value);jobLatestWrites.set(path,{value:SafeMerge.snapshot(q.waiting.value),opts:q.waiting.opts});}
     const h = fileHolders[path];
-    if (h) { const next = SafeMerge.rebase(sent, r.data, h.get()); ReactDOM.flushSync(() => h.set(next)); }
+    if (h) { const next = rebase(h.get()); ReactDOM.flushSync(() => h.set(next)); }
   }
   if (q.waiting) UnsavedCopy.keep(unsavedKey(path), baseCache[path], q.waiting.value); else UnsavedCopy.drop(unsavedKey(path));
   jobFailedPaths.delete(path);jobSaveStatus.succeed(attempt,r.wrote?new Date():null);return r;
-  }catch(error){if(!(path in baseCache)&&ghConfigured())error.readFailure=true;jobFailedPaths.add(path);jobSaveStatus.fail(attempt,error);throw error;}
+  }catch(error){if(!current())return;if(!(path in baseCache)&&ghConfigured())error.readFailure=true;jobFailedPaths.add(path);jobSaveStatus.fail(attempt,error);throw error;}
 });}
 
 // Tests the given token and repository (by default the saved ones) without saving anything
@@ -623,6 +657,7 @@ const TABS = [
   { id:'addjob',   label:'Add job',    zh:'添加职位',   icon:'plus',    scope:'region' },
   { id:'tracker',  label:'Today',    zh:'今天',       icon:'list',    scope:'region' },
   { id:'insights', label:'Numbers',   zh:'数字',       icon:'flow',    scope:'region' },
+  { id:'interviews', label:'Interviews', zh:'面试',    icon:'person',   scope:'region' },
   { id:'watchdog', label:'Alerts',     zh:'提醒',       icon:'mail',    scope:'region' },
   { id:'profile',  label:'My profile', zh:'我的资料',   icon:'person',  scope:'shared' },
   { id:'diagnosis',label:'Diagnosis',  zh:'诊断',       icon:'compass', scope:'shared' },
@@ -2565,14 +2600,14 @@ function PdfUploadField({ label, pdfKey }) {
 // the addresses in a note open; everything else stays the text it is
 const linked = text => String(text).split(/(https?:\/\/[^\s<>"'，。）)]+)/).map((part, i) => i % 2 ? <a key={i} href={part} target="_blank" rel="noreferrer">{part}</a> : part);
 
-function JobDetail({ region, job, resumeDb, formatting, glossary, library, jobs, setJobs, onBack, onOpenProfile, desk, kit }) {
+function JobDetail({ region, job, resumeDb, formatting, glossary, library, jobs, setJobs, onBack, onOpenProfile, desk, kit, iv, go, fromInterviews }) {
   const draftName=`job:${region}:${job.id}`,[was]=useState(()=>keptDraft(draftName));
   const [editing, setEditing] = useState(()=>Boolean(was?.editing));
   const [typed, setTyped]     = useState(()=>was?.fields||{});   // per field {base, mine}
   const form={...job,...Object.fromEntries(Object.entries(typed).map(([k,p])=>[k,p.mine]))},latest=useRef(typed);latest.current=typed;
   const [saving, setSaving]   = useState(false);
   const [notesSaved, setNotesSaved] = useState(false);
-  const [part, setPart]       = useState(was?'notes':'');
+  const [part, setPart]       = useState(fromInterviews ? 'interview' : was ? 'notes' : '');
   const live=stillTyped(typed,k=>job[k]),editDirty=Object.keys(live).some(k=>k!=='notes');
   useSettingsDraft(Object.keys(live).length>0,draftName,{editing:editDirty,fields:live});
   const h1 = useRef(null);
@@ -2637,8 +2672,21 @@ function JobDetail({ region, job, resumeDb, formatting, glossary, library, jobs,
   const hasCall = isSent && !!(job.notes || job.jdText);
   const proofFile = /^(~|\.{0,2}\/|[\w-]+\/)\S*\.\w{2,5}$/.test(proof) ? proof.split('/').pop() : '';   // a path on this computer says nothing here: its file name does
   const hasSent = !!(proof || version || link && !ApplyKits.url(link) || kit || job.applyMethod && !ApplyKits.url(job.applyMethod) || !isSent && (job.hold || Book.need(job)));
-  const tabs = [hasCall && ['call', T('如果来电','If they call')], hasSent && ['sent', isSent ? T('发出的内容','What was sent') : T('备好的内容','What is ready')], ['notes', T('备注与详情','Notes and details')], ['files', T('文件与提示词','Files and prompts')]].filter(Boolean);
-  const shown = tabs.some(x => x[0] === part) ? part : tabs[0][0];
+  const tabs = [['interview', T('面试','Interview')], hasCall && ['call', T('如果来电','If they call')],
+    hasSent && ['sent', isSent ? T('发出的内容','What was sent') : T('备好的内容','What is ready')],
+    ['notes', T('备注与详情','Notes and details')], ['files', T('文件与提示词','Files and prompts')]].filter(Boolean);
+  const shown = tabs.some(x => x[0] === part) ? part : tabs[1][0];
+  const moveTab = event => {
+    const key = event.key;
+    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(key)) return;
+    const index = tabs.findIndex(([id]) => id === shown);
+    const next = key === 'Home' ? 0 : key === 'End' ? tabs.length - 1
+      : (index + (key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length;
+    event.preventDefault();
+    const id = tabs[next][0];
+    setPart(id);
+    document.getElementById(`jt-${id}`)?.focus();
+  };
   const need = Book.need(job);
   const log = [
     job.dateAdded && [job.dateAdded, T('收藏','Saved')],
@@ -2652,8 +2700,8 @@ function JobDetail({ region, job, resumeDb, formatting, glossary, library, jobs,
   };
 
   return (
-    <div className="job-detail-sheet" onKeyDown={escape}>
-      <button type="button" className="back-link" onClick={onBack}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg>{T('全部申请','All applications')}</button>
+    <div className="job-detail-sheet" onKeyDown={escape} data-interviews={fromInterviews ? 'application' : undefined}>
+      <button type="button" className="back-link" onClick={onBack}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg>{fromInterviews ? T('面试', 'Interviews') : T('全部申请','All applications')}</button>
       {desk&&<DeskError desk={desk}/>}
       <div className="jobpage">
         <div className="job-main">
@@ -2666,7 +2714,12 @@ function JobDetail({ region, job, resumeDb, formatting, glossary, library, jobs,
               {kit && <a className="btn" href={kitHref(kit)}>{T('打开投递材料包','Open the Apply kit')}</a>}
             </div>
           </header>
-          <div className="jt" role="tablist">{tabs.map(([k, l]) => <button type="button" role="tab" key={k} id={`jt-${k}`} data-part={k} aria-selected={shown === k} aria-controls={`jp-${k}`} onClick={e => { setPart(k); e.currentTarget.scrollIntoView({block:'nearest', inline:'center'}); }}>{l}</button>)}</div>
+          <div className="jt iv-tabs" role="tablist" aria-label={T('申请详情', 'Application details')} onKeyDown={moveTab}>{tabs.map(([k, l]) =>
+            <button type="button" role="tab" key={k} id={`jt-${k}`} data-part={k} aria-selected={shown === k} tabIndex={shown === k ? 0 : -1}
+              aria-controls={`jp-${k}`} onClick={() => setPart(k)}>{l}</button>)}</div>
+          <div role="tabpanel" id="jp-interview" aria-labelledby="jt-interview" hidden={shown !== 'interview'}>
+            {shown === 'interview' && <InterviewPanel job={job} iv={iv} go={go}/>}
+          </div>
           {hasCall && <div role="tabpanel" id="jp-call" aria-labelledby="jt-call" hidden={shown !== 'call'}>
             {job.notes && <section className="sec"><h2>{T('我的备注','My notes')}</h2><p className="words">{linked(job.notes)}</p></section>}
             {job.jdText && <section className="sec"><h2>{T('招聘启事写了什么','What the posting says')}</h2><p className="words">{job.jdText}</p></section>}
@@ -3483,7 +3536,7 @@ function DiagnosisTab({ diagnosis, setDiagnosis }) {
 // REGION APP
 // ════════════════════════════════════════════════════════════════
 
-function RegionApp({ region, tab, go, openJobId, setOpenJobId, trackerStatus, forYou, onCount, openSettings, sharedErr, sharedLoading, onRetryShared, desk, resumeDb, sections, updateSections, formatting, setFormatting, glossary, setGlossary, library, setLibrary, diagnosis, setDiagnosis }) {
+function RegionApp({ region, tab, go, openJobId, setOpenJobId, trackerStatus, forYou, onCount, openSettings, sharedErr, sharedLoading, onRetryShared, desk, resumeDb, sections, updateSections, formatting, setFormatting, glossary, setGlossary, library, setLibrary, diagnosis, setDiagnosis, iv, interviewPage }) {
   const regionMeta = REGIONS.find(r=>r.id===region);
   const regionLabel = rName(regionMeta);
   const [jobs, setJobs] = useState([]);
@@ -3551,13 +3604,27 @@ function RegionApp({ region, tab, go, openJobId, setOpenJobId, trackerStatus, fo
   );
 
   const openJob = today ? jobs.find(j=>j.id===openJobId) : null;
+  const renderJob = (job, fromInterviews = false) => <JobDetail key={job.id}
+    kit={desk.kits.find(k=>k.jobRef?.region===region&&String(k.jobRef.id)===String(job.id))}
+    desk={desk} region={region} job={job} resumeDb={resumeDb} formatting={formatting} glossary={glossary} library={library}
+    jobs={jobs} setJobs={setJobs} iv={iv} go={go} fromInterviews={fromInterviews}
+    onBack={fromInterviews ? () => go('interviews') : () => { setFocusJob(job.id); setOpenJobId(null); }}
+    onOpenProfile={()=>go('profile')}/>;
+  if (tab === 'interviews') {
+    if (desk.loading && ['application', 'practise'].includes(interviewPage.page)
+      && !jobs.some(job => String(job.id) === interviewPage.id)) return <DeskSkeleton/>;
+    const applications = bookRows(jobs, region, desk);
+    const kit = desk.kits.find(k => Ledger.countryOf(k) === region && `kit-${k.id}` === interviewPage.id);
+    const standalone = kit && { kit, kitOnly: true, job: { id: `kit-${kit.id}`, company: kit.company, role: kit.role, location: kit.location } };
+    return <InterviewsView route={interviewPage} iv={iv} applications={applications} standalone={standalone} go={go} renderJob={job => renderJob(job, true)}/>;
+  }
 
   return (
     <>
       <SubNav tab={tab} go={go}/>
       {tab==='addjob'  && <AddJobTab resumeDb={resumeDb} formatting={formatting} glossary={glossary} library={library} jobs={jobs} setJobs={setJobs} region={region} onSaved={id=>{setFocusJob(id);go('tracker');window.dispatchEvent(new CustomEvent('jobapp:toast',{detail:T('已加入收藏','Added to Saved')}));}} onOpenProfile={()=>go('profile')} />}
       {today && !openJob && <TodayTab region={region} jobs={jobs} setJobs={setJobs} desk={desk} go={go} resumeDb={resumeDb} formatting={formatting} initialStatus={trackerStatus} forYou={forYou} openSettings={openSettings} onOpen={id=>setOpenJobId(id)} focusJobId={focusJob} onFocused={()=>setFocusJob(null)}/>}
-      {openJob && <JobDetail key={openJob.id} kit={desk.kits.find(k=>k.jobRef?.region===region&&String(k.jobRef.id)===String(openJob.id))} desk={desk} region={region} job={openJob} resumeDb={resumeDb} formatting={formatting} glossary={glossary} library={library} jobs={jobs} setJobs={setJobs} onBack={()=>{ setFocusJob(openJob.id); setOpenJobId(null); }} onOpenProfile={()=>go('profile')} />}
+      {openJob && renderJob(openJob)}
       {tab==='profile' && <ProfileTab sections={sections} updateSections={updateSections} formatting={formatting} setFormatting={setFormatting} glossary={glossary} setGlossary={setGlossary} region={region} resumeDb={resumeDb} />}
       {tab==='diagnosis' && <DiagnosisTab diagnosis={diagnosis} setDiagnosis={setDiagnosis} />}
       {tab==='library' && <LibraryTab library={library} setLibrary={setLibrary} updateSections={updateSections} />}
@@ -3707,6 +3774,8 @@ function App() {
   const [sharedErr, setSharedErr] = useState(null);
   const [sharedTry, setSharedTry] = useState(0);
   const [connGen, setConnGen] = useState(0);   // bumped by every reconnect: the region part mounts again and reads its file
+  const repo = ghCfg().repo;
+  const iv = useInterviews(connGen, repo);
   // true while the shared files are being read again (Try again, a reconnect): the shared views show a loading state,
   // not what is still in memory — empty after a failed read, the other repository's after switching — which a save in
   // that window used to write back (fixed 2026-09-23). The error stays until a new read has worked.
@@ -3827,26 +3896,36 @@ function App() {
   const openSettings = (opener,focus) => window.SuiteSettings?.open(focus==='#set-key'?'ai':focus==='appearance'?'app':focus?'connection':'app');
 
   const go = (t, opts = {}) => {
-    if (t !== tab || location.hash) { try { history.pushState(null, '', tabHref(t)); } catch (e) {} }
+    const hash = opts.hash || '';
+    if (t !== tab || location.hash !== hash) {
+      const address = t === 'interviews' ? interviewHref(hash, opts.region) : tabHref(t) + hash;
+      try { history.pushState(null, '', address); } catch (e) {}
+    }
+    if (opts.region && opts.region !== region) { setRegionState(opts.region); setJobCount(null); }
     setTab(t); setOpenJobId(opts.openJobId || null); setTrackerStatus(opts.status || null);
   };
   // changing region keeps the view you are on (it used to jump back to Add job)
-  const setRegion = r => { setRegionState(r); setOpenJobId(null); setJobCount(null); };
+  const setRegion = r => {
+    setRegionState(r); setOpenJobId(null); setJobCount(null);
+    if (tab === 'interviews') {
+      const hash = interviewRoute(route.hash).page === 'employer' ? route.hash : '';
+      history.replaceState(null, '', interviewHref(hash, r));
+      setTab(tab);
+    }
+  };
 
   useEffect(()=>{
     if(new URLSearchParams(location.search).get('connect')!=='1')return;
     let frame;const show=()=>{if(window.SuiteSettings)openSettings(null,'#set-repo');else frame=requestAnimationFrame(show);};show();return()=>cancelAnimationFrame(frame);
   },[]);
-  const repo = ghCfg().repo;
   const pill = ghOk ? { short: T('你的仓库','Your repo'), long: ` · ${repo}`, warn: false }
     : DEMO ? { short: T('演示','Demo'), long: T(' · 示例数据，不会保存',' · sample data, nothing is saved'), warn: true }
     : { short: T('未保存','Not saved'), long: T(' · 没有连接仓库',' · no repo connected'), warn: true };
   const skip = e => { e.preventDefault(); const h = document.querySelector('#main h1'); if (h) h.focus(); };
-  // four places; the older view ids (?tab=…) stay and each sits under one of them
-  const PLACES = [['now', T('今天','Today'), ['now','tracker']], ['addjob', T('找职位','Find jobs'), ['addjob','watchdog','ghost']], ['apply', T('材料','Papers'), ['apply','library','profile','diagnosis']], ['insights', T('数字','Numbers'), ['insights']]];
+  const PLACES = [['now', T('今天','Today'), ['now','tracker']], ['addjob', T('找职位','Find jobs'), ['addjob','watchdog','ghost']], ['apply', T('材料','Papers'), ['apply','library','profile','diagnosis']], ['interviews', T('面试','Interviews'), ['interviews']], ['insights', T('数字','Numbers'), ['insights']]];
   // Today keeps the address the Applications link had (?tab=tracker), so bookmarks and links into it still match
   const navLink = ([id, label, holds]) => { const to = id === 'now' ? 'tracker' : id; return (
-    <a key={id} data-place={id} href={tabHref(to)} aria-current={holds.includes(tab) ? 'page' : undefined} onClick={e => { e.preventDefault(); go(to); }}>{label}</a>
+    <a key={id} data-place={id} href={to === 'interviews' ? interviewHref() : tabHref(to)} aria-current={holds.includes(tab) ? 'page' : undefined} onClick={e => { e.preventDefault(); go(to); }}>{label}</a>
   ); };
 
   return (
@@ -3888,6 +3967,8 @@ function App() {
                 openJobId={openJobId}
                 setOpenJobId={setOpenJobId}
                 trackerStatus={trackerStatus}
+                iv={iv}
+                interviewPage={interviewRoute(route.hash)}
                 forYou={route.hash==='#foryou'}
                 onCount={setJobCount}
                 openSettings={openSettings}

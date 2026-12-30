@@ -30,9 +30,12 @@ const source = readFileSync(new URL('./src/ghost-flags.js', import.meta.url), 'u
   + readFileSync(new URL('./src/apply-kits.js', import.meta.url), 'utf8') + '\n'
   + readFileSync(new URL('./src/ledger.js', import.meta.url), 'utf8') + '\n'
   + readFileSync(new URL('./src/book.js', import.meta.url), 'utf8') + '\n'
+  + readFileSync(new URL('./src/interviews.js', import.meta.url), 'utf8') + '\n'
+  + readFileSync(new URL('./src/interviews-sample.js', import.meta.url), 'utf8') + '\n'
   + readFileSync(new URL('./src/ledger-demo.js', import.meta.url), 'utf8') + '\n'
   + readFileSync(new URL('./src/ledger.jsx', import.meta.url), 'utf8') + '\n'
   + readFileSync(new URL('./src/today.jsx', import.meta.url), 'utf8') + '\n'
+  + readFileSync(new URL('./src/interviews.jsx', import.meta.url), 'utf8') + '\n'
   + readFileSync(new URL('./src/apply-tab.jsx', import.meta.url), 'utf8') + '\n'
   + readFileSync(new URL('./src/app.jsx', import.meta.url), 'utf8');
 const template = readFileSync(new URL('./src/index.template.html', import.meta.url), 'utf8');

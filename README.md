@@ -13,6 +13,9 @@ and glossary are shared. Everything is kept in a **private GitHub repo you own**
 
 ![An application: what to say if they call, what was sent, and where it stands](docs/screenshot-tracker.png)
 
+**Interviews:** for each application it shows the usual steps at that kind of employer and the twelve questions most likely to come, then lets
+you practise them aloud, one at a time. The demo carries 24 made-up rows; your own question bank is a file in your private repo ([DOCS.md](DOCS.md)).
+
 ## Try it
 
 **In the browser, nothing to install:** [the tracker with sample data](https://nickkklian.github.io/Job-Tracker/?demo=1&tab=tracker),

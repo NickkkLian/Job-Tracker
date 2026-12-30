@@ -3,7 +3,7 @@
 <html lang="en" data-suite-scale="fluid">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="script-src 'self' 'sha256-3zLLbLXBlNx34slDVnv9zr94g8i+6uj1q9Pt67qLNQo=' 'sha256-NRpteoAVfVihvCEQ3QMf/H/h7qCficmenJ6kk2FRouA=' 'sha256-1lt1JlYF7m66Y0fdxs4BdOVS4Teb8gt1K9P5wWNJIJc=' 'sha256-/q1OKJLjFFWF0AGe4YJDivkLK3U/vbTX2LKqGEEC0Cg='">
+<meta http-equiv="Content-Security-Policy" content="script-src 'self' 'sha256-3zLLbLXBlNx34slDVnv9zr94g8i+6uj1q9Pt67qLNQo=' 'sha256-NRpteoAVfVihvCEQ3QMf/H/h7qCficmenJ6kk2FRouA=' 'sha256-1lt1JlYF7m66Y0fdxs4BdOVS4Teb8gt1K9P5wWNJIJc=' 'sha256-nKT/UzVIMl+FxjYut0MIxJIFI6VaikC9t15IqJg2fkU='">
 <script>/*zoom-unit*/(function(){try{if(!window.matchMedia||!matchMedia("(hover: hover) and (pointer: fine)").matches)return;var r=document.documentElement;function s(){if(outerWidth>0)r.style.setProperty("--win-w",outerWidth+"px")}s();["resize","load","pageshow"].forEach(function(e){addEventListener(e,s)})}catch(e){}})();</script>
 <script src="assets/settings-standard/core.js"></script>
 <script src="assets/settings-standard/save-status.js"></script>
@@ -34,6 +34,7 @@
 <link rel="stylesheet" href="ledger.css">
 <link rel="stylesheet" href="desk.css">
 <link rel="stylesheet" href="today.css">
+<link rel="stylesheet" href="interviews.css">
 <script src="assets/github-request-limit.js?v=97c43397e255"></script>
 <script src="assets/unsaved-copy.js?v=a0a5f4010729"></script>
 <script src="assets/first-read.js?v=2f2f84947f0e"></script>
@@ -69,7 +70,7 @@ const SafeMerge = (() => {
   const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
   /** JSON with sorted keys: the same data in another key order counts as unchanged */
   const canon = (v) => JSON.stringify(v, (k, x) => (isObj(x)
-    ? Object.keys(x).sort().reduce((o, key) => { o[key] = x[key]; return o; }, {})
+    ? Object.fromEntries(Object.keys(x).sort().map(key => [key, x[key]]))
     : x));
   const has = (o, key) => Object.prototype.propertyIsEnumerable.call(o, key);
   const parts = (x) => x !== null && typeof x === 'object' && typeof x.toJSON !== 'function' && !has(x, '__proto__');
@@ -141,11 +142,13 @@ const SafeMerge = (() => {
     if (!path.length && !opt.asGiven) base = ownVersion(base, theirs);
     if (same(ours, base)) return theirs;                       // this page did not change it
     if (same(theirs, base) || same(ours, theirs)) return ours; // only this page changed it, or both made the same change
+    if (base === undefined && opt.emptyBase?.(path)) base = {};
     if (isObj(base) && isObj(theirs) && isObj(ours)) {
       const out = {};
+      const own = (obj, key) => has(obj, key) ? obj[key] : undefined;
       for (const k of new Set([...Object.keys(theirs), ...Object.keys(ours), ...Object.keys(base)])) {
-        const v = merge3(base[k], theirs[k], ours[k], opt, [...path, k]);
-        if (v !== undefined) out[k] = v;
+        const v = merge3(own(base, k), own(theirs, k), own(ours, k), opt, [...path, k]);
+        if (v !== undefined) Object.defineProperty(out, k, { value: v, enumerable: true, configurable: true, writable: true });
       }
       return out;
     }
@@ -263,7 +266,7 @@ const SafeMerge = (() => {
    *  put gets a third argument, note(text): the app passes the text it is about to send through it, for sent() above.
    *  Resolves { sha, data, merged, wrote }: the file's new sha, the data now in the file, whether a merge happened, and
    *  whether anything was written. Throws on other HTTP errors, or when the page never read the file. */
-  async function save({ data, sha, base, put, get, T, tries = 4, askFn = ask }) {
+  async function save({ data, sha, base, put, get, T, tries = 4, askFn = ask, merge = merge3 }) {
     const page = { base, data }, first = sha;
     let done = false;
     const settled = () => { for (let k = unanswered.length; k--;) if ([unanswered[k].base, unanswered[k].data].some((v) => same(v, page.base))) unanswered.splice(k, 1); };
@@ -296,8 +299,8 @@ const SafeMerge = (() => {
       }
       const remote = await get();
       const conflicts = [];
-      let next = merge3(base, remote.json, data, { conflicts });
-      if (conflicts.length) next = merge3(base, remote.json, data, { pick: await askFn(conflicts, T) });
+      let next = merge(base, remote.json, data, { conflicts });
+      if (conflicts.length) next = merge(base, remote.json, data, { pick: await askFn(conflicts, T) });
       merged = true;
       base = remote.json;
       sha = remote.sha;
@@ -816,6 +819,433 @@ const Book = /* @__PURE__ */ (() => {
   };
   const daysBetween = (from, to) => Math.round((Date.parse(to + "T00:00:00Z") - Date.parse(from + "T00:00:00Z")) / 864e5);
   return { NEEDS, dayOf, timeOf, group, need, where, asks, weekOf, daysBetween };
+})();
+const Interviews = (() => {
+  const FAMILY = {
+    admin: "admin|assistant|office|secretar|reception|clerk|executive|chief of staff|personal assistant|coordinator",
+    accounting: "account|bookkeep|payroll|audit|tax\\b|\\bcpa|finance|financial analyst|invoice|payable|fund",
+    advisor: "financial services|client advis|advisor|banker|banking|teller|insurance|broker|bank associate",
+    sales: "sales|business development|account manager|bdr|retail associate|telesales|sponsorship|fundrais|development officer|leasing",
+    support: "support|help ?desk|\\bit\\b|technician|implementation|customer success|onboarding",
+    data: "\\bdata|analyst|analytics|\\bbi\\b|business intelligence|research|risk",
+    software: "software|developer|engineer|programmer|\\bai\\b|full stack|\\bqa\\b",
+    lead: "supervisor|manager|lead\\b|team lead|head of",
+    supply: "logistic|supply|purchas|buyer|procure|import|export|freight|warehouse|inventory|customs|sourcing|vendor",
+    marketing: "marketing|event|communication|content|social media|media|brand|public relations|\\bpr\\b",
+    service: "server|cashier|barista|host|customer service|store|shop|crew|restaurant|front desk|food service|retail",
+    project: "project|estimat|production|program|property|construction"
+  };
+  const word = "[\\p{L}\\p{N}_]";
+  const boundary = "(?:(?<=" + word + ")(?!" + word + ")|(?<!" + word + ")(?=" + word + "))";
+  const familyPatterns = Object.entries(FAMILY).map(([key, rx]) => [
+    key,
+    new RegExp(rx.replace(/\\b/g, boundary).replace(/i/g, "[iİı]"), "iu")
+  ]);
+  const families = (role) => familyPatterns.filter(([, rx]) => rx.test(role)).map(([key]) => key);
+  const RELATED = [
+    "banking wealth insurance fintech accounting corporate_finance",
+    "software_ai it_services games_animation data_roles telecom fintech",
+    "agencies_media ecommerce nonprofit_arts games_animation",
+    "federal bc_public_service city crown_corp post_secondary schools_education health_care",
+    "assistant_admin law_immigration real_estate_property staffing_agency",
+    "construction manufacturing mining_energy logistics_customs wholesale_trade",
+    "food_service retail hotels_tourism"
+  ].map((group) => new Set(group.split(" ")));
+  const KNOW = {
+    finance_knowledge: ["accounting"],
+    trade_knowledge: [],
+    data_tools: ["data", "software", "accounting"],
+    it_support: ["support"],
+    work_task: ["admin", "data", "software", "support", "marketing"],
+    selling: ["sales", "advisor"],
+    leading: ["lead"]
+  };
+  const near = (i, industry) => {
+    if (i === industry) return 1;
+    if (RELATED.some((group) => group.has(i) && group.has(industry))) return 0.5;
+    return i === "any" || i === "assistant_admin" ? 0.3 : 0;
+  };
+  const place = (row, industry, size) => Math.max(...row.where.map(([i, s]) => 4 * near(i, industry) + 2 * (s === size ? 1 : s === "any" ? 0.5 : 0.1)));
+  const byId = (a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+  const hasIndustry = (row, industry) => row.where.some(([i]) => i === industry);
+  function choose(rows, industry, size, role, employer = "", n = 12) {
+    const fam = new Set(families(role));
+    const must = Object.keys(KNOW).filter((topic) => KNOW[topic].some((f) => fam.has(f)));
+    if (["accounting", "corporate_finance", "wealth", "insurance"].includes(industry) && !fam.has("admin") && !must.includes("finance_knowledge")) must.push("finance_knowledge");
+    const pool = [];
+    for (const row of rows) {
+      if (row.type !== "question" || ["closing", "private"].includes(row.topic)) continue;
+      if (row.named && !employer.toLowerCase().includes(row.named.toLowerCase())) continue;
+      const where = place(row, industry, size);
+      const fields = row.families || [];
+      const same = fields.some((f) => fam.has(f)) ? 1 : !fields.length ? 0.4 : -0.4;
+      const topic = row.topic;
+      if (Object.hasOwn(KNOW, topic)) {
+        const exact = hasIndustry(row, industry);
+        const wanted = must.includes(topic);
+        if (!(wanted && (exact || same === 1 && where >= 2.5)) && !(exact && same === 1 && ["trade_knowledge", "data_tools"].includes(topic))) continue;
+      }
+      pool.push({ score: where + 3 * same + row.weight, row });
+    }
+    pool.sort((a, b) => b.score - a.score || byId(a.row, b.row));
+    const out = /* @__PURE__ */ new Set();
+    const count = /* @__PURE__ */ new Map();
+    function take(ok = () => true, known = 0) {
+      let best, bestScore = -Infinity;
+      for (const { score, row } of pool) {
+        const times = count.get(row.topic) || 0;
+        if (out.has(row) || !ok(row) || times >= 2 + Number(Object.hasOwn(KNOW, row.topic))) continue;
+        const ranked = score - 2.2 * times + known * row.n;
+        if (ranked > bestScore) {
+          best = row;
+          bestScore = ranked;
+        }
+      }
+      if (!best) return false;
+      out.add(best);
+      count.set(best.topic, (count.get(best.topic) || 0) + 1);
+      return true;
+    }
+    take((row) => row.topic === "about_you", 0.8);
+    take((row) => row.topic === "why_us", 0.3);
+    for (const topic of must.slice(0, 3)) {
+      if (!take((row) => row.topic === topic && hasIndustry(row, industry))) take((row) => row.topic === topic);
+    }
+    while (out.size < Math.min(n, pool.length) && take()) {
+    }
+    return [...out];
+  }
+  const BANK_PATH = "data/interview-bank.json";
+  const PRACTICE_PATH = "data/interview-practice.json";
+  const practiceMaps = ["apps", "marks", "answers"];
+  const object = (value) => value && typeof value === "object" && !Array.isArray(value);
+  const emptyPractice = () => ({ version: 1, apps: {}, marks: {}, answers: {} });
+  const TYPES = ["question", "process", "difference", "ask", "rule"];
+  function parseBank(text) {
+    const value = JSON.parse(text);
+    const rows = value?.rows;
+    const valid = (row) => row && typeof row.id === "string" && TYPES.includes(row.type) && typeof row.text === "string" && Array.isArray(row.sources) && row.sources.every(object) && Array.isArray(row.where) && row.where.length && row.where.every((pair) => Array.isArray(pair) && pair.length === 2 && pair.every((item) => typeof item === "string")) && (row.type !== "question" || (row.families === void 0 || Array.isArray(row.families)) && Number.isFinite(row.weight) && Number.isFinite(row.n)) && (row.type !== "process" || Array.isArray(row.steps) && row.steps.every((step) => typeof step?.name === "string"));
+    if (value?.version !== 1 || !Array.isArray(rows) || !rows.every(valid) || new Set(rows.map((row) => row.id)).size !== rows.length) throw new Error("Invalid interview bank");
+    return rows;
+  }
+  function parsePractice(text) {
+    if (text == null) return emptyPractice();
+    const value = JSON.parse(text);
+    if (value?.version !== 1 || practiceMaps.some((key) => Object.hasOwn(value, key) && !object(value[key]))) {
+      throw new Error("Invalid interview practice file");
+    }
+    return { ...emptyPractice(), ...value };
+  }
+  function entry(doc, map, id) {
+    return Object.hasOwn(doc[map], id) ? doc[map][id] : void 0;
+  }
+  function update(doc, map, id, patch) {
+    const value = { ...entry(doc, map, id), ...patch };
+    return { ...doc, [map]: { ...doc[map], [id]: value } };
+  }
+  function mergePractice(merge3, base, theirs, ours, options) {
+    return merge3(base, theirs, ours, {
+      ...options,
+      emptyBase: (path) => path.length === 2 && practiceMaps.includes(path[0])
+    });
+  }
+  const industryWords = {
+    banking: /\bbanks?\b|\bcredit union\b|\bteller\b/i,
+    accounting: /\baccounting\b|\bbookkeeping\b|\bcpa firm\b/i,
+    insurance: /\binsurance\b|\bunderwriter\b/i,
+    wealth: /\bwealth management\b|\bfinancial planner\b/i,
+    fintech: /\bfintech\b/i,
+    corporate_finance: /\bcorporate finance\b|\btreasury\b/i,
+    software_ai: /\bsoftware\b|\bmachine learning\b|\bartificial intelligence\b/i,
+    it_services: /\bit services\b|\bmanaged services\b|\bhelp desk\b/i,
+    data_roles: /\bdata (?:scientist|analyst|engineer|lab)\b|\banalytics\b|\bbusiness intelligence\b/i,
+    telecom: /\btelecom(?:munications)?\b/i,
+    ecommerce: /\be[- ]?commerce\b/i,
+    agencies_media: /\bmedia agency\b|\bmarketing agency\b|\badvertising agency\b/i,
+    games_animation: /\bgames\b|\banimation\b/i,
+    assistant_admin: /\bexecutive assistant\b|\bpersonal assistant\b/i,
+    federal: /\bfederal government\b|\bgovernment of canada\b/i,
+    bc_public_service: /\bbc public service\b|\bprovince of british columbia\b/i,
+    city: /\bcity of\b|\bmunicipality\b/i,
+    crown_corp: /\bcrown corporation\b/i,
+    post_secondary: /\buniversit(?:y|ies)\b|\bcollege\b/i,
+    schools_education: /\bschool board\b|\bschool district\b/i,
+    health_care: /\bhospital\b|\bclinic\b|\bhealth(?: care|care| authority)?\b/i,
+    nonprofit_arts: /\bnon[- ]?profit\b|\bcharity\b/i,
+    law_immigration: /\blaw firm\b|\blegal\b|\bimmigration\b/i,
+    real_estate_property: /\breal estate\b|\bproperty management\b/i,
+    consulting_research: /\bconsulting\b|\bresearch institute\b/i,
+    food_service: /\brestaurant\b|\bcafé\b|\bcafe\b|\bbarista\b/i,
+    retail: /\bretail\b|\bretail store\b/i,
+    hotels_tourism: /\bhotels?\b|\btourism\b/i,
+    logistics_customs: /\blogistics\b|\bfreight\b|\bcustoms broker\b/i,
+    wholesale_trade: /\bwholesale\b|\bimport.export\b/i,
+    manufacturing: /\bmanufacturing\b|\bfactory\b/i,
+    construction: /\bconstruction\b/i,
+    mining_energy: /\bmining\b|\boil and gas\b|\benergy\b/i,
+    staffing_agency: /\bstaffing agency\b|\brecruitment agency\b/i
+  };
+  const sizeWords = {
+    startup: /\bstart[- ]?up\b/i,
+    small: /\bsmall (?:firm|business|company|agency)\b|\bunder 50 employees\b/i,
+    mid: /\bmid[- ]?siz(?:e|ed)\b/i,
+    large: /\blarge (?:company|employer|bank)\b|\bover 1,000 employees\b/i,
+    public: /\b(?:public service|public body|health authority|school board|school district|federal government|crown corporation|city of)\b/i
+  };
+  function clearMatch(patterns, text) {
+    const found = Object.keys(patterns).filter((key) => patterns[key].test(text));
+    return found.length === 1 ? found[0] : "";
+  }
+  function details(doc, job) {
+    const saved = entry(doc, "apps", job.id);
+    return {
+      industry: clearMatch(industryWords, job.company || "") || clearMatch(industryWords, job.role || ""),
+      size: clearMatch(sizeWords, [job.company, job.role].join(" ")),
+      at: "",
+      how: "",
+      step: "",
+      ...saved
+    };
+  }
+  const matches = (row, industry, size) => row.where.some(([i, s]) => (!industry || i === industry) && (!size || s === "any" || s === size));
+  function nearby(rows, type, industry, size) {
+    const candidates = rows.filter((row) => row.type === type);
+    const exact = candidates.filter((row) => matches(row, industry, size));
+    const ranked = (list) => list.map((row) => ({ row, score: place(row, industry, size) })).sort((a, b) => b.score - a.score || Number(!!a.row.only_step) - Number(!!b.row.only_step));
+    if (exact.length) return { exact: true, rows: ranked(exact).map(({ row }) => row) };
+    const fallback = ranked(candidates);
+    return { exact: false, rows: fallback.filter((item) => item.score === fallback[0].score).map(({ row }) => row) };
+  }
+  const markOf = (doc, id) => entry(doc, "marks", id)?.mark;
+  function round(rows, doc) {
+    const again = rows.filter((row) => markOf(doc, row.id) === "again");
+    const fresh = rows.filter((row) => !markOf(doc, row.id));
+    return [...again, ...fresh].length ? [...again, ...fresh] : rows;
+  }
+  return {
+    choose,
+    families,
+    BANK_PATH,
+    PRACTICE_PATH,
+    emptyPractice,
+    parseBank,
+    parsePractice,
+    mergePractice,
+    entry,
+    update,
+    details,
+    matches,
+    nearby,
+    markOf,
+    round
+  };
+})();
+const InterviewsSample = (() => {
+  const bank = ["banking", "large"];
+  const health = ["health_care", "public"];
+  const supply = ["wholesale_trade", "mid"];
+  const common = ["any", "any"];
+  const sample = { evidence: "sample" };
+  function row(id, type, where, text, fields = {}) {
+    return { id, type, industry: where[0], size: where[1], where: [where], text, n: 1, sources: [sample], ...fields };
+  }
+  const question = (id, where, topic, text, shows, sinks, model, families = []) => row(id, "question", where, text, { topic, shows, sinks, model, families, weight: 0.4 });
+  const process = (id, where, employer, length, steps) => row(id, "process", where, employer, {
+    employer,
+    length,
+    steps: steps.map(([name, note]) => ({ name, note }))
+  });
+  const rows = [
+    question(
+      "intro",
+      common,
+      "about_you",
+      "Tell me about yourself.",
+      "A short thread from your experience to this job.",
+      "Starting at the beginning of your résumé and reading every stop.",
+      "I started on a service desk, where I learned to find out what someone needed before offering help. I took on the daily reconciliation because I liked seeing every number add up. I’d bring both habits to this role."
+    ),
+    question(
+      "interest",
+      common,
+      "why_us",
+      "What made you apply here?",
+      "One detail about the work and a reason it matters to you.",
+      "Praise that could fit any employer.",
+      "The posting says you teach customers to use the self-service tools. I liked doing that at my last job because it gave people a way to solve the problem on their own next time."
+    ),
+    question(
+      "client",
+      bank,
+      "customers",
+      "Tell me about a time you helped a frustrated client.",
+      "Listens first, agrees on what happens next and follows through.",
+      "Blames the client or promises something outside their control.",
+      "A client called twice about a delayed transfer. I checked the reference first, explained where it had stopped and agreed to call with an update at four. I called even though the transfer was still pending.",
+      ["advisor"]
+    ),
+    question(
+      "sell",
+      bank,
+      "selling",
+      "How would you introduce a new product to a customer who only came in to make a deposit?",
+      "Asks about a need, asks permission to explain, accepts no.",
+      "Treats each visit as a pitch or offers a product before checking fit.",
+      "I’d finish the deposit. If the customer mentioned saving for a move, I’d ask if they wanted to hear about an option for that money. I’d explain the access rules and fees before talking about the rate.",
+      ["advisor", "sales"]
+    ),
+    question(
+      "cash",
+      bank,
+      "accuracy",
+      "How do you keep cash counts accurate when there is a line?",
+      "A repeatable way to count and handle a mismatch.",
+      "Speeds up the count or silently corrects a difference.",
+      "I count the same way each time, keep each transaction separate and stop if the balance doesn’t match. I record the difference and ask the designated person to check it with me.",
+      ["advisor"]
+    ),
+    question(
+      "integrity",
+      bank,
+      "integrity",
+      "What would you do if a colleague bypassed a required check?",
+      "Protects the customer, checks the facts and uses the proper channel.",
+      "Assumes intent, covers for the colleague or spreads the story.",
+      "I would pause the transaction if I could do so safely. I’d confirm what the procedure requires, note what I actually saw and raise it with the designated supervisor.",
+      ["advisor"]
+    ),
+    question(
+      "service",
+      bank,
+      "work_style",
+      "What does good service look like when you have to say no?",
+      "Explains the reason and offers a useful next step.",
+      "Hides behind policy or offers an exception they cannot deliver.",
+      "I’d explain what I can confirm about the decision, check what the person needs by when and offer another way to reach that goal if one is available.",
+      ["advisor", "service"]
+    ),
+    question(
+      "conflict",
+      common,
+      "teamwork",
+      "Tell me about a conflict on a team and how you worked through it.",
+      "Explains the disagreement and your own part in resolving it.",
+      "Takes all the credit or describes the other person as the problem.",
+      "A teammate and I disagreed about what to count in our weekly report. We each brought a case the other rule handled poorly. We wrote a shared definition and added the cases to our checks."
+    ),
+    question(
+      "mistake",
+      common,
+      "mistakes",
+      "Tell me about a mistake you caught before it got worse.",
+      "Owns the error, fixes it and describes what changed afterwards.",
+      "Picks a harmless answer with no action or lesson.",
+      "I spotted a duplicate in the daily totals just after sending the report. I told the recipients which number had changed and why. Then I added a duplicate check before the report runs."
+    ),
+    question(
+      "priorities",
+      common,
+      "priorities",
+      "How do you handle two requests that are both urgent?",
+      "Checks impact and deadlines, then agrees on an order.",
+      "Promises both before understanding the work.",
+      "I ask what each person needs and what slips if it comes later. If both really need the same slot, I bring the trade-off to the person responsible and give both requesters a clear time."
+    ),
+    question(
+      "data",
+      health,
+      "data_tools",
+      "How would you investigate a jump in the number on a hospital dashboard?",
+      "Checks definitions, freshness and changes in the patient mix before drawing conclusions.",
+      "Calls the jump a trend before checking the denominator.",
+      "I’d compare the dates and counts feeding both versions, check for duplicates and ask if the unit changed its intake. I’d report what I verified and what the dashboard still couldn’t tell us.",
+      ["data"]
+    ),
+    question(
+      "privacy",
+      health,
+      "integrity",
+      "How do you protect patient information in your reporting?",
+      "Limits access and detail to what the work needs.",
+      "Copies identifiable records into a shared report.",
+      "I start with the smallest set of fields I need and keep the work in the approved workspace. In the report, I combine small groups and check that only the named team can open it.",
+      ["data"]
+    ),
+    question(
+      "delivery",
+      supply,
+      "communication",
+      "How would you explain a late shipment to a customer?",
+      "Verifies the facts and gives a reliable next update.",
+      "Guesses at a date or passes blame to the warehouse.",
+      "I’d check the carrier scan and available stock. I’d give the customer the date I can confirm, offer a partial shipment if it helps and agree when I’ll update them.",
+      ["supply"]
+    ),
+    question(
+      "result",
+      common,
+      "strengths",
+      "What result are you proudest of, and what did you do to get it?",
+      "A clear result with your contribution and a way to verify it.",
+      "Lists duties without saying what changed.",
+      "I kept seeing the same three support queries, so I tested a one-page guide with two new starters. We revised it after watching them use it, and the next team answered those queries without escalation."
+    ),
+    process("large-bank", bank, "Large branch network", "2 to 8 weeks in this example", [
+      ["Application"],
+      ["Online test", "May include a recorded response"],
+      ["Recruiter call", "By phone or video"],
+      ["Manager interview", "One or two interviewers"],
+      ["Checks and offer", "References and employment history"]
+    ]),
+    process("small-bank", ["banking", "small"], "Small branch network", "", [
+      ["Application"],
+      ["Branch interview", "A scenario about helping a customer"],
+      ["References and offer"]
+    ]),
+    process("health-panel", health, "Public health employer", "About 45 minutes for the panel in this example", [
+      ["Application"],
+      ["Skills exercise", "Check a short report for errors"],
+      ["Panel interview"],
+      ["References and offer"]
+    ]),
+    process("supply-meeting", supply, "Mid-size supplier", "", [
+      ["Phone screen"],
+      ["Team interview", "Talk through a late order"],
+      ["References and offer"]
+    ]),
+    row("bank-difference", "difference", bank, "A branch interview may mix service scenarios with questions about accuracy and controls."),
+    row("health-difference", "difference", health, "A panel may ask each candidate the same questions and take notes while you answer."),
+    row("supply-difference", "difference", supply, "A team interview may ask how you keep purchasing, the warehouse and the customer informed."),
+    row("ask-bank", "ask", bank, "What does good service look like in this branch in the first six months?"),
+    row("ask-health", "ask", health, "Which decisions will the team use my first reports to make?"),
+    row("ask-next", "ask", common, "What are the next steps after today?")
+  ];
+  function practice() {
+    const day = (days, time) => {
+      const date = /* @__PURE__ */ new Date();
+      date.setDate(date.getDate() + days);
+      return localISO(date) + "T" + time;
+    };
+    return {
+      version: 1,
+      apps: {
+        "demo-waiting-0": { industry: "banking", size: "large", at: day(6, "11:00"), how: "video", step: "Manager interview" },
+        demo3: { industry: "health_care", size: "public", at: day(15, "09:30"), how: "in_person", step: "Panel interview" },
+        "demo-waiting-1": { industry: "wholesale_trade", size: "mid" },
+        "demo-waiting-3": { industry: "nonprofit_arts", size: "small" },
+        "demo-waiting-4": { industry: "consulting_research", size: "mid" }
+      },
+      marks: {
+        intro: { mark: "good" },
+        interest: { mark: "again" },
+        client: { mark: "good" },
+        sell: { mark: "again" },
+        cash: { mark: "good" }
+      },
+      answers: {}
+    };
+  }
+  return { rows, practice };
 })();
 function sampleApplyDesk() {
   const day = (n) => localISO(new Date(Date.now() + n * 864e5));
@@ -1572,6 +2002,550 @@ function OldSaved({ jobs, onFill }) {
     onFill();
   } }, T("检查这些职位", "Check them")));
 }
+const INTERVIEW_ICONS = {
+  banking: /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("path", { d: "M10 18v-7" }), /* @__PURE__ */ React.createElement("path", { d: "M11.119 2.205a2 2 0 0 1 1.762 0l7.84 3.846A.5.5 0 0 1 20.5 7h-17a.5.5 0 0 1-.22-.949z" }), /* @__PURE__ */ React.createElement("path", { d: "M14 18v-7" }), /* @__PURE__ */ React.createElement("path", { d: "M18 18v-7" }), /* @__PURE__ */ React.createElement("path", { d: "M3 22h18" }), /* @__PURE__ */ React.createElement("path", { d: "M6 18v-7" })),
+  accounting: /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("rect", { width: "16", height: "20", x: "4", y: "2", rx: "2" }), /* @__PURE__ */ React.createElement("line", { x1: "8", x2: "16", y1: "6", y2: "6" }), /* @__PURE__ */ React.createElement("line", { x1: "16", x2: "16", y1: "14", y2: "18" }), /* @__PURE__ */ React.createElement("path", { d: "M16 10h.01" }), /* @__PURE__ */ React.createElement("path", { d: "M12 10h.01" }), /* @__PURE__ */ React.createElement("path", { d: "M8 10h.01" }), /* @__PURE__ */ React.createElement("path", { d: "M12 14h.01" }), /* @__PURE__ */ React.createElement("path", { d: "M8 14h.01" }), /* @__PURE__ */ React.createElement("path", { d: "M12 18h.01" }), /* @__PURE__ */ React.createElement("path", { d: "M8 18h.01" })),
+  insurance: /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("path", { d: "M12 13v7a2 2 0 0 0 4 0" }), /* @__PURE__ */ React.createElement("path", { d: "M12 2v2" }), /* @__PURE__ */ React.createElement("path", { d: "M20.992 13a1 1 0 0 0 .97-1.274 10.284 10.284 0 0 0-19.923 0A1 1 0 0 0 3 13z" })),
+  wealth: /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("path", { d: "M3 3v16a2 2 0 0 0 2 2h16" }), /* @__PURE__ */ React.createElement("path", { d: "m19 9-5 5-4-4-3 3" })),
+  fintech: /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("rect", { width: "20", height: "14", x: "2", y: "5", rx: "2" }), /* @__PURE__ */ React.createElement("line", { x1: "2", x2: "22", y1: "10", y2: "10" }), /* @__PURE__ */ React.createElement("path", { d: "M6 14h2" })),
+  data_roles: /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("path", { d: "M3 3v16a2 2 0 0 0 2 2h16" }), /* @__PURE__ */ React.createElement("path", { d: "M18 17V9" }), /* @__PURE__ */ React.createElement("path", { d: "M13 17V5" }), /* @__PURE__ */ React.createElement("path", { d: "M8 17v-3" })),
+  telecom: /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("path", { d: "M4.9 16.1C1 12.2 1 5.8 4.9 1.9" }), /* @__PURE__ */ React.createElement("path", { d: "M7.8 4.7a6.14 6.14 0 0 0-.8 7.5" }), /* @__PURE__ */ React.createElement("circle", { cx: "12", cy: "9", r: "2" }), /* @__PURE__ */ React.createElement("path", { d: "M16.2 4.8c2 2 2.26 5.11.8 7.47" }), /* @__PURE__ */ React.createElement("path", { d: "M19.1 1.9a9.96 9.96 0 0 1 0 14.1" }), /* @__PURE__ */ React.createElement("path", { d: "M9.5 18h5" }), /* @__PURE__ */ React.createElement("path", { d: "m8 22 4-11 4 11" })),
+  ecommerce: /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("path", { d: "m2.05 2.05 1.099-.028a1 1 0 0 1 1.008.815l2.69 14.347A1 1 0 0 0 7.83 18H18" }), /* @__PURE__ */ React.createElement("path", { d: "M4.563 5h16.435a1 1 0 0 1 .981 1.204l-1.026 6.226A2 2 0 0 1 18.962 14H6.25" }), /* @__PURE__ */ React.createElement("circle", { cx: "18", cy: "20", r: "2" }), /* @__PURE__ */ React.createElement("circle", { cx: "8", cy: "20", r: "2" })),
+  agencies_media: /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("path", { d: "M11 6a13 13 0 0 0 8.4-2.8A1 1 0 0 1 21 4v12a1 1 0 0 1-1.6.8A13 13 0 0 0 11 14H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z" }), /* @__PURE__ */ React.createElement("path", { d: "M6 14a12 12 0 0 0 2.4 7.2 2 2 0 0 0 3.2-2.4A8 8 0 0 1 10 14" }), /* @__PURE__ */ React.createElement("path", { d: "M8 6v8" })),
+  assistant_admin: /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("path", { d: "M8 2v3" }), /* @__PURE__ */ React.createElement("path", { d: "M16 2v3" }), /* @__PURE__ */ React.createElement("rect", { x: "3", y: "3", width: "18", height: "18", rx: "2" }), /* @__PURE__ */ React.createElement("path", { d: "M3 9h18" }), /* @__PURE__ */ React.createElement("path", { d: "m9 15 2 2 4-4" })),
+  federal: /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("path", { d: "M12 3v18" }), /* @__PURE__ */ React.createElement("path", { d: "m19 8 3 8a5 5 0 0 1-6 0zV7" }), /* @__PURE__ */ React.createElement("path", { d: "M3 7h1a17 17 0 0 0 8-2 17 17 0 0 0 8 2h1" }), /* @__PURE__ */ React.createElement("path", { d: "m5 8 3 8a5 5 0 0 1-6 0zV7" }), /* @__PURE__ */ React.createElement("path", { d: "M7 21h10" })),
+  bc_public_service: /* @__PURE__ */ React.createElement("path", { d: "m8 3 4 8 5-5 5 15H2L8 3z" }),
+  city: /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("path", { d: "M12 10h.01" }), /* @__PURE__ */ React.createElement("path", { d: "M12 14h.01" }), /* @__PURE__ */ React.createElement("path", { d: "M12 6h.01" }), /* @__PURE__ */ React.createElement("path", { d: "M16 10h.01" }), /* @__PURE__ */ React.createElement("path", { d: "M16 14h.01" }), /* @__PURE__ */ React.createElement("path", { d: "M16 6h.01" }), /* @__PURE__ */ React.createElement("path", { d: "M8 10h.01" }), /* @__PURE__ */ React.createElement("path", { d: "M8 14h.01" }), /* @__PURE__ */ React.createElement("path", { d: "M8 6h.01" }), /* @__PURE__ */ React.createElement("path", { d: "M9 22v-3a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v3" }), /* @__PURE__ */ React.createElement("rect", { x: "4", y: "2", width: "16", height: "20", rx: "2" })),
+  crown_corp: /* @__PURE__ */ React.createElement("path", { d: "M15.914 4a1.5 1.5 0 00-2.474-1.561l-9 9A1.5 1.5 0 005.5 14h4.002a.5.5 0 01.471.666L8.086 20a1.5 1.5 0 002.475 1.56l9-9A1.5 1.5 0 0018.5 10h-3.997a.5.5 0 01-.472-.667z" }),
+  post_secondary: /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("path", { d: "M21.42 10.922a1 1 0 0 0-.019-1.838L12.83 5.18a2 2 0 0 0-1.66 0L2.6 9.08a1 1 0 0 0 0 1.832l8.57 3.908a2 2 0 0 0 1.66 0z" }), /* @__PURE__ */ React.createElement("path", { d: "M22 10v6" }), /* @__PURE__ */ React.createElement("path", { d: "M6 12.5V16a6 3 0 0 0 12 0v-3.5" })),
+  schools_education: /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("path", { d: "M14 21v-3a2 2 0 0 0-4 0v3" }), /* @__PURE__ */ React.createElement("path", { d: "M18 4.933V21" }), /* @__PURE__ */ React.createElement("path", { d: "m4 6 7.106-3.79a2 2 0 0 1 1.788 0L20 6" }), /* @__PURE__ */ React.createElement("path", { d: "m6 11-3.52 2.147a1 1 0 0 0-.48.854V19a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-5a1 1 0 0 0-.48-.853L18 11" }), /* @__PURE__ */ React.createElement("path", { d: "M6 4.933V21" }), /* @__PURE__ */ React.createElement("circle", { cx: "12", cy: "9", r: "2" })),
+  health_care: /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("path", { d: "M2 9.5a5.5 5.5 0 0 1 9.591-3.676.56.56 0 0 0 .818 0A5.49 5.49 0 0 1 22 9.5c0 2.29-1.5 4-3 5.5l-5.492 5.313a2 2 0 0 1-3 .019L5 15c-1.5-1.5-3-3.2-3-5.5" }), /* @__PURE__ */ React.createElement("path", { d: "M3.22 13H9.5l.5-1 2 4.5 2-7 1.5 3.5h5.27" })),
+  nonprofit_arts: /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("path", { d: "M11 14h2a2 2 0 0 0 0-4h-3c-.6 0-1.1.2-1.4.6L3 16" }), /* @__PURE__ */ React.createElement("path", { d: "m14.45 13.39 5.05-4.694C20.196 8 21 6.85 21 5.75a2.75 2.75 0 0 0-4.797-1.837.276.276 0 0 1-.406 0A2.75 2.75 0 0 0 11 5.75c0 1.2.802 2.248 1.5 2.946L16 11.95" }), /* @__PURE__ */ React.createElement("path", { d: "m2 15 6 6" }), /* @__PURE__ */ React.createElement("path", { d: "m7 20 1.6-1.4c.3-.4.8-.6 1.4-.6h4c1.1 0 2.1-.4 2.8-1.2l4.6-4.4a1 1 0 0 0-2.75-2.91" })),
+  law_immigration: /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("path", { d: "m14 13-8.381 8.38a1 1 0 0 1-3.001-3l8.384-8.381" }), /* @__PURE__ */ React.createElement("path", { d: "m16 16 6-6" }), /* @__PURE__ */ React.createElement("path", { d: "m21.5 10.5-8-8" }), /* @__PURE__ */ React.createElement("path", { d: "m8 8 6-6" }), /* @__PURE__ */ React.createElement("path", { d: "m8.5 7.5 8 8" })),
+  real_estate_property: /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("path", { d: "M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8" }), /* @__PURE__ */ React.createElement("path", { d: "M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" })),
+  consulting_research: /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("path", { d: "M2 3h20" }), /* @__PURE__ */ React.createElement("path", { d: "M21 3v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V3" }), /* @__PURE__ */ React.createElement("path", { d: "m7 21 5-5 5 5" })),
+  food_service: /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("path", { d: "M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2" }), /* @__PURE__ */ React.createElement("path", { d: "M7 2v20" }), /* @__PURE__ */ React.createElement("path", { d: "M21 15V2a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2h3Zm0 0v7" })),
+  retail: /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("path", { d: "M15 21v-5a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v5" }), /* @__PURE__ */ React.createElement("path", { d: "M17.774 10.31a1.12 1.12 0 0 0-1.549 0 2.5 2.5 0 0 1-3.451 0 1.12 1.12 0 0 0-1.548 0 2.5 2.5 0 0 1-3.452 0 1.12 1.12 0 0 0-1.549 0 2.5 2.5 0 0 1-3.77-3.248l2.889-4.184A2 2 0 0 1 7 2h10a2 2 0 0 1 1.653.873l2.895 4.192a2.5 2.5 0 0 1-3.774 3.244" }), /* @__PURE__ */ React.createElement("path", { d: "M4 10.95V19a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8.05" })),
+  hotels_tourism: /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("path", { d: "M2 20v-8a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v8" }), /* @__PURE__ */ React.createElement("path", { d: "M4 10V6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v4" }), /* @__PURE__ */ React.createElement("path", { d: "M12 4v6" }), /* @__PURE__ */ React.createElement("path", { d: "M2 18h20" })),
+  logistics_customs: /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("path", { d: "M14 18V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v11a1 1 0 0 0 1 1h2" }), /* @__PURE__ */ React.createElement("path", { d: "M15 18H9" }), /* @__PURE__ */ React.createElement("path", { d: "M19 18h2a1 1 0 0 0 1-1v-3.65a1 1 0 0 0-.22-.624l-3.48-4.35A1 1 0 0 0 17.52 8H14" }), /* @__PURE__ */ React.createElement("circle", { cx: "17", cy: "18", r: "2" }), /* @__PURE__ */ React.createElement("circle", { cx: "7", cy: "18", r: "2" })),
+  wholesale_trade: /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("path", { d: "M12 2v2" }), /* @__PURE__ */ React.createElement("path", { d: "M12 9.189V13" }), /* @__PURE__ */ React.createElement("path", { d: "M19 12V6a2 2 0 00-2-2H7a2 2 0 00-2 2v6" }), /* @__PURE__ */ React.createElement("path", { d: "M19.38 19A11.6 11.6 0 0021 13l-8.188-3.639a2 2 0 00-1.624 0L3 13.001a11.6 11.6 0 002.81 7.76" }), /* @__PURE__ */ React.createElement("path", { d: "M2 20c.6.5 1.2 1 2.5 1 2.5 0 2.5-2 5-2 1.3 0 1.9.5 2.5 1s1.2 1 2.5 1c2.5 0 2.5-2 5-2 1.3 0 1.9.5 2.5 1" })),
+  manufacturing: /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("path", { d: "M12 16h.01" }), /* @__PURE__ */ React.createElement("path", { d: "M16 16h.01" }), /* @__PURE__ */ React.createElement("path", { d: "M3 19a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V8.5a.5.5 0 0 0-.769-.422l-4.462 2.844A.5.5 0 0 1 15 10.5v-2a.5.5 0 0 0-.769-.422L9.77 10.922A.5.5 0 0 1 9 10.5V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2z" }), /* @__PURE__ */ React.createElement("path", { d: "M8 16h.01" })),
+  construction: /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("path", { d: "M10 10V5a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1v5" }), /* @__PURE__ */ React.createElement("path", { d: "M14 6a6 6 0 0 1 6 6v3" }), /* @__PURE__ */ React.createElement("path", { d: "M4 15v-3a6 6 0 0 1 6-6" }), /* @__PURE__ */ React.createElement("rect", { x: "2", y: "15", width: "20", height: "4", rx: "1" })),
+  mining_energy: /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("path", { d: "m14 13-8.381 8.38a1 1 0 0 1-3.001-3L11 9.999" }), /* @__PURE__ */ React.createElement("path", { d: "M15.973 4.027A13 13 0 0 0 5.902 2.373c-1.398.342-1.092 2.158.277 2.601a19.9 19.9 0 0 1 5.822 3.024" }), /* @__PURE__ */ React.createElement("path", { d: "M16.001 11.999a19.9 19.9 0 0 1 3.024 5.824c.444 1.369 2.26 1.676 2.603.278A13 13 0 0 0 20 8.069" }), /* @__PURE__ */ React.createElement("path", { d: "M18.352 3.352a1.205 1.205 0 0 0-1.704 0l-5.296 5.296a1.205 1.205 0 0 0 0 1.704l2.296 2.296a1.205 1.205 0 0 0 1.704 0l5.296-5.296a1.205 1.205 0 0 0 0-1.704z" })),
+  staffing_agency: /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("path", { d: "M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" }), /* @__PURE__ */ React.createElement("path", { d: "M16 3.128a4 4 0 0 1 0 7.744" }), /* @__PURE__ */ React.createElement("path", { d: "M22 21v-2a4 4 0 0 0-3-3.87" }), /* @__PURE__ */ React.createElement("circle", { cx: "9", cy: "7", r: "4" })),
+  any: /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("circle", { cx: "12", cy: "12", r: "10" }), /* @__PURE__ */ React.createElement("path", { d: "M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20" }), /* @__PURE__ */ React.createElement("path", { d: "M2 12h20" })),
+  corporate_finance: /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("path", { d: "M16 20V4a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16" }), /* @__PURE__ */ React.createElement("rect", { width: "20", height: "14", x: "2", y: "6", rx: "2" })),
+  software_ai: /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("path", { d: "m16 18 6-6-6-6" }), /* @__PURE__ */ React.createElement("path", { d: "m8 6-6 6 6 6" })),
+  it_services: /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("rect", { width: "20", height: "8", x: "2", y: "2", rx: "2", ry: "2" }), /* @__PURE__ */ React.createElement("rect", { width: "20", height: "8", x: "2", y: "14", rx: "2", ry: "2" }), /* @__PURE__ */ React.createElement("line", { x1: "6", x2: "6.01", y1: "6", y2: "6" }), /* @__PURE__ */ React.createElement("line", { x1: "6", x2: "6.01", y1: "18", y2: "18" })),
+  games_animation: /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("line", { x1: "6", x2: "10", y1: "11", y2: "11" }), /* @__PURE__ */ React.createElement("line", { x1: "8", x2: "8", y1: "9", y2: "13" }), /* @__PURE__ */ React.createElement("line", { x1: "15", x2: "15.01", y1: "12", y2: "12" }), /* @__PURE__ */ React.createElement("line", { x1: "18", x2: "18.01", y1: "10", y2: "10" }), /* @__PURE__ */ React.createElement("path", { d: "M17.32 5H6.68a4 4 0 0 0-3.978 3.59c-.006.052-.01.101-.017.152C2.604 9.416 2 14.456 2 16a3 3 0 0 0 3 3c1 0 1.5-.5 2-1l1.414-1.414A2 2 0 0 1 9.828 16h4.344a2 2 0 0 1 1.414.586L17 18c.5.5 1 1 2 1a3 3 0 0 0 3-3c0-1.545-.604-6.584-.685-7.258-.007-.05-.011-.1-.017-.151A4 4 0 0 0 17.32 5z" })),
+  again: /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("path", { d: "M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" }), /* @__PURE__ */ React.createElement("path", { d: "M3 3v5h5" })),
+  mic: /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("path", { d: "M12 19v3" }), /* @__PURE__ */ React.createElement("path", { d: "M19 10v2a7 7 0 0 1-14 0v-2" }), /* @__PURE__ */ React.createElement("rect", { x: "9", y: "2", width: "6", height: "13", rx: "3" })),
+  clock: /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("circle", { cx: "12", cy: "12", r: "10" }), /* @__PURE__ */ React.createElement("path", { d: "M12 6v6l4 2" })),
+  pause: /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("rect", { x: "14", y: "3", width: "5", height: "18", rx: "1" }), /* @__PURE__ */ React.createElement("rect", { x: "5", y: "3", width: "5", height: "18", rx: "1" })),
+  play: /* @__PURE__ */ React.createElement("path", { d: "M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z" })
+};
+function InterviewIcon({ name, size = 18 }) {
+  return /* @__PURE__ */ React.createElement(
+    "svg",
+    {
+      viewBox: "0 0 24 24",
+      width: size,
+      height: size,
+      fill: "none",
+      stroke: "currentColor",
+      strokeWidth: "2",
+      strokeLinecap: "round",
+      strokeLinejoin: "round",
+      "aria-hidden": "true",
+      focusable: "false"
+    },
+    INTERVIEW_ICONS[name]
+  );
+}
+const INTERVIEW_GROUPS = [
+  ["金融", "Finance", [
+    ["banking", "银行", "Banking"],
+    ["accounting", "会计", "Accounting"],
+    ["insurance", "保险", "Insurance"],
+    ["wealth", "财富管理", "Wealth management"],
+    ["fintech", "金融科技", "Fintech"],
+    ["corporate_finance", "企业财务", "Corporate finance"]
+  ]],
+  ["科技与媒体", "Tech and media", [
+    ["software_ai", "软件与人工智能", "Software and AI"],
+    ["it_services", "IT 服务", "IT services"],
+    ["data_roles", "数据分析", "Data and analytics"],
+    ["telecom", "电信", "Telecom"],
+    ["ecommerce", "电商", "E-commerce"],
+    ["agencies_media", "营销机构", "Marketing agencies"],
+    ["games_animation", "游戏与动画", "Games and animation"],
+    ["assistant_admin", "行政助理", "Administrative support"]
+  ]],
+  ["公共与专业机构", "Public and professional", [
+    ["federal", "联邦政府", "Federal government"],
+    ["bc_public_service", "卑诗省公共服务", "BC Public Service"],
+    ["city", "市政府", "Cities"],
+    ["crown_corp", "国有公司", "Crown corporations"],
+    ["post_secondary", "高校", "Universities"],
+    ["schools_education", "学区", "School boards"],
+    ["health_care", "医疗机构", "Health authorities"],
+    ["nonprofit_arts", "非营利机构", "Non-profits"],
+    ["law_immigration", "律所与移民服务", "Law and immigration"],
+    ["real_estate_property", "房地产", "Property"],
+    ["consulting_research", "咨询与研究", "Consulting and research"]
+  ]],
+  ["商贸与工业", "Shops, trade and industry", [
+    ["food_service", "餐饮", "Food service"],
+    ["retail", "零售", "Retail"],
+    ["hotels_tourism", "酒店与旅游", "Hotels and tourism"],
+    ["logistics_customs", "物流与报关", "Logistics and customs"],
+    ["wholesale_trade", "批发与进出口", "Import and export"],
+    ["manufacturing", "制造业", "Manufacturing"],
+    ["construction", "建筑", "Construction"],
+    ["mining_energy", "采矿与能源", "Mining and energy"],
+    ["staffing_agency", "招聘机构", "Staffing agencies"],
+    ["any", "通用", "Every employer"]
+  ]]
+];
+const INTERVIEW_INDUSTRIES = Object.fromEntries(INTERVIEW_GROUPS.flatMap(([, , group]) => group.map(([id, zh, en]) => [id, [zh, en]])));
+const INTERVIEW_SIZES = [
+  ["startup", "初创", "Startup", "初创，少于 50 人", "Startup, under 50"],
+  ["small", "小型", "Small", "小型，少于 50 人", "Small, under 50"],
+  ["mid", "中型", "Mid", "中型，50 至 1,000 人", "Mid, 50 to 1,000"],
+  ["large", "大型", "Large", "大型，超过 1,000 人", "Large, over 1,000"],
+  ["public", "公共", "Public", "公共机构", "Public body"]
+];
+const INTERVIEW_FORMATS = [
+  ["phone", "电话", "Phone"],
+  ["video", "视频", "Video"],
+  ["in_person", "现场", "In person"],
+  ["recorded", "录制回答", "Recorded"]
+];
+const INTERVIEW_TOPICS = {
+  about_you: ["自我介绍", "About you"],
+  why_us: ["求职动机", "Why us"],
+  the_job: ["职位理解", "The role"],
+  strengths: ["优势与成果", "Strengths"],
+  plans: ["职业规划", "Plans"],
+  work_style: ["工作方式", "Work style"],
+  customers: ["客户", "Customers"],
+  selling: ["销售", "Selling"],
+  teamwork: ["团队合作", "Your team"],
+  leading: ["领导力", "Leadership"],
+  priorities: ["优先事项", "Priorities"],
+  problem_solving: ["解决问题", "Judgement"],
+  change_learning: ["改变与学习", "Learning"],
+  initiative: ["主动性", "Initiative"],
+  mistakes: ["失误", "Mistakes"],
+  accuracy: ["准确性", "Accuracy"],
+  integrity: ["诚信与保密", "Honesty"],
+  communication: ["沟通", "Communication"],
+  finance_knowledge: ["金融与会计", "Finance"],
+  trade_knowledge: ["行业知识", "Trade knowledge"],
+  data_tools: ["数据与工具", "Tools"],
+  it_support: ["IT 支持", "IT support"],
+  work_task: ["任务与测试", "Work task"],
+  practical: ["入职安排", "Practical details"],
+  pay: ["薪酬", "Pay"],
+  private: ["隐私", "Private questions"],
+  closing: ["收尾", "Closing"],
+  ai_use: ["人工智能", "AI use"]
+};
+const interviewIndustry = (id) => INTERVIEW_INDUSTRIES[id] ? T(...INTERVIEW_INDUSTRIES[id]) : String(id || "");
+const interviewSize = (id) => {
+  const size = INTERVIEW_SIZES.find(([key]) => key === id);
+  return size ? T(size[1], size[2]) : T("各种规模", "Any size");
+};
+const interviewTopic = (id) => INTERVIEW_TOPICS[id] ? T(...INTERVIEW_TOPICS[id]) : T("面试", "Interview");
+const interviewCount = (n) => countOf(n, "道题", "question");
+const interviewHash = (page, id) => id == null ? "" : "#" + page + "/" + encodeURIComponent(id);
+function interviewHref(hash = "", region = regionNow) {
+  const params = new URLSearchParams(tabHref("interviews").slice(1));
+  if (region !== regionFromUrl()) params.set("region", region);
+  return "?" + params.toString() + hash;
+}
+function interviewRoute(hash) {
+  const match = /^#(application|employer|practise)\/([^/]+)$/.exec(hash);
+  if (!match) return {};
+  try {
+    return { page: match[1], id: decodeURIComponent(match[2]) };
+  } catch {
+    return {};
+  }
+}
+function useInterviews(generation, repo) {
+  const [, refresh] = useState(0);
+  const store = useMemo(() => DEMO ? {
+    bank: { rows: InterviewsSample.rows },
+    practice: { value: InterviewsSample.practice() }
+  } : { bank: {}, practice: {} }, [generation, repo]);
+  const connection = jobConnection;
+  useEffect(() => holdFile("interviewPractice", () => store.practice.value, (value) => {
+    store.practice = { value };
+    refresh((n) => n + 1);
+  }), [store]);
+  const load = async (kind, retry = false) => {
+    if (DEMO || !repo || store[kind].loading || !retry && (store[kind].rows || store[kind].value || store[kind].error)) return;
+    store[kind] = { loading: true };
+    refresh((n) => n + 1);
+    try {
+      if (kind === "bank") {
+        const file = await ghFetchFile(Interviews.BANK_PATH);
+        store.bank = file ? { rows: Interviews.parseBank(file.text) } : { error: "missing" };
+      } else {
+        store.practice = { value: Interviews.parsePractice(await ghRead(Interviews.PRACTICE_PATH)) };
+      }
+    } catch {
+      store[kind] = { error: "read" };
+    }
+    refresh((n) => n + 1);
+  };
+  const open = () => {
+    void load("bank");
+    void load("practice");
+  };
+  const update = (map, id, patch, delay = 0) => {
+    if (!store.practice.value || !DEMO && (connection !== jobConnection || repo !== ghCfg().repo)) return;
+    const value = Interviews.update(store.practice.value, map, id, patch);
+    if (SafeMerge.same(value, store.practice.value)) return;
+    store.practice = { value };
+    refresh((n) => n + 1);
+    if (!DEMO) ghWrite(Interviews.PRACTICE_PATH, value, { interviewConnection: connection, delay }).catch(dispatchSaveErr);
+  };
+  return { ...store, open, update, retry: (kind) => load(kind, true), connected: Boolean(repo) || DEMO };
+}
+function InterviewReadStatus({ iv, kind }) {
+  const status = iv[kind];
+  if (!iv.connected) return /* @__PURE__ */ React.createElement("p", { className: "hint" }, T("连接私有仓库以读取面试资料。", "Connect your private repo to read interview material."));
+  if (!status.error) return /* @__PURE__ */ React.createElement("p", { className: "hint", role: "status" }, T("正在读取面试资料…", "Loading interview material…"));
+  const message = kind === "practice" ? T("无法读取你的面试练习。", "Couldn’t read your interview practice.") : status.error === "missing" ? T("私有仓库里没有面试题库。", "The interview bank is missing from your private repo.") : T("无法读取面试题库。", "Couldn’t read the interview bank.");
+  return /* @__PURE__ */ React.createElement("div", { className: "iv-read" }, /* @__PURE__ */ React.createElement("p", { role: "alert" }, message), /* @__PURE__ */ React.createElement("button", { type: "button", className: "btn btn-sm", onClick: () => iv.retry(kind) }, T("重试", "Retry")));
+}
+function InterviewLink({ go, page, id, tab = "interviews", region, className, children }) {
+  const hash = interviewHash(page, id);
+  return /* @__PURE__ */ React.createElement("a", { href: tab === "interviews" ? interviewHref(hash, region) : tabHref(tab), className, onClick: (event) => {
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    go(tab, { hash, region });
+  } }, children);
+}
+function InterviewBack({ children, ...props }) {
+  return /* @__PURE__ */ React.createElement(InterviewLink, { className: "back-link iv-back", ...props }, /* @__PURE__ */ React.createElement("svg", { viewBox: "0 0 24 24", "aria-hidden": "true" }, /* @__PURE__ */ React.createElement("path", { d: "m15 6-6 6 6 6" })), children);
+}
+function useInterviewHeading(...deps) {
+  const heading = useRef(null);
+  useEffect(() => {
+    window.scrollTo(0, 0);
+    heading.current?.focus({ preventScroll: true });
+  }, deps);
+  return heading;
+}
+function InterviewSources({ row }) {
+  const kinds = {
+    candidate: T("候选人自述", "A candidate’s own report"),
+    employer: T("雇主页面", "An employer’s page"),
+    guide: T("求职指南", "A career guide"),
+    official: T("机构指引", "An official resource"),
+    sample: T("虚构示例", "Fictional example")
+  };
+  return /* @__PURE__ */ React.createElement("p", { className: "iv-source" }, row.sources.map((source, index) => {
+    const yearPattern = /^(?:19|20)\d{2}/;
+    const year = (yearPattern.exec(source.date || "") || yearPattern.exec(source.year || ""))?.[0];
+    const label = (kinds[source.evidence] || T("来源", "Source")) + (year ? T(`，${year} 年`, `, ${year}`) : "");
+    const unchecked = source.checked && source.checked !== "opened";
+    return /* @__PURE__ */ React.createElement("span", { key: index }, /^https?:\/\//i.test(source.url || "") ? /* @__PURE__ */ React.createElement("a", { href: source.url, target: "_blank", rel: "noreferrer", title: source.employer || void 0 }, label, /* @__PURE__ */ React.createElement(Icon, { name: "open", size: 12 })) : label, unchecked && T("（链接未经核实）", " (link unverified)"));
+  }), !row.sources.length && /* @__PURE__ */ React.createElement("span", null, T("未标注来源", "Source unspecified")));
+}
+function InterviewAnswer({ row, source = true }) {
+  return /* @__PURE__ */ React.createElement(React.Fragment, null, (row.shows || row.sinks) && /* @__PURE__ */ React.createElement("div", { className: "weigh" }, row.shows && /* @__PURE__ */ React.createElement("div", { className: "yes" }, /* @__PURE__ */ React.createElement(Icon, { name: "check" }), /* @__PURE__ */ React.createElement("span", null, /* @__PURE__ */ React.createElement("span", { className: "sr-only" }, T("好的回答体现：", "A good answer shows: ")), row.shows)), row.sinks && /* @__PURE__ */ React.createElement("div", { className: "no" }, /* @__PURE__ */ React.createElement(Icon, { name: "x" }), /* @__PURE__ */ React.createElement("span", null, /* @__PURE__ */ React.createElement("span", { className: "sr-only" }, T("容易失分：", "What goes wrong: ")), row.sinks))), row.model && /* @__PURE__ */ React.createElement("p", { className: "say" }, /* @__PURE__ */ React.createElement("span", { className: "sr-only" }, T("回答示例：", "Sample answer: ")), row.model), source && /* @__PURE__ */ React.createElement(InterviewSources, { row }));
+}
+function InterviewQuestions({ rows, doc, kinds = false, sources = false, context }) {
+  const [open, setOpen] = useState(null);
+  const list = React.useId();
+  return /* @__PURE__ */ React.createElement("ul", { className: `qs${kinds ? " wide-kind" : ""}` }, rows.map((row) => {
+    const expanded = open === row.id, mark = doc && Interviews.markOf(doc, row.id);
+    const panel = list + "-" + row.id;
+    const markName = mark === "good" ? T("已练好", "Good") : mark === "again" ? T("再练一次", "Say again") : T("还没练习", "Not practised");
+    return /* @__PURE__ */ React.createElement("li", { key: row.id, "data-question": row.id }, /* @__PURE__ */ React.createElement("button", { type: "button", className: "q", "aria-expanded": expanded, "aria-controls": panel, onClick: () => setOpen(expanded ? null : row.id) }, /* @__PURE__ */ React.createElement("span", { className: `mk ${mark || ""}`, title: markName }, /* @__PURE__ */ React.createElement("span", { className: "sr-only" }, markName), mark === "good" && /* @__PURE__ */ React.createElement(Icon, { name: "check", size: 13 }), mark === "again" && /* @__PURE__ */ React.createElement(InterviewIcon, { name: "again", size: 18 })), /* @__PURE__ */ React.createElement("span", { className: "kind" }, kinds ? interviewIndustry(row.industry) : interviewTopic(row.topic)), /* @__PURE__ */ React.createElement("b", null, row.text, " ", /* @__PURE__ */ React.createElement(Icon, { name: "chevron", size: 14 }))), context?.(row) && /* @__PURE__ */ React.createElement("p", { className: "iv-row-context" }, context(row)), sources && /* @__PURE__ */ React.createElement("div", { className: "iv-row-source" }, /* @__PURE__ */ React.createElement(InterviewSources, { row })), /* @__PURE__ */ React.createElement("div", { id: panel, className: "open-q", hidden: !expanded }, expanded && /* @__PURE__ */ React.createElement(InterviewAnswer, { row, source: !sources })));
+  }));
+}
+function InterviewBars({ rows, doc, current }) {
+  if (!rows.length) return null;
+  return /* @__PURE__ */ React.createElement("div", { className: "bars", "aria-hidden": "true" }, rows.map((row) => /* @__PURE__ */ React.createElement(
+    "i",
+    {
+      key: row.id,
+      className: `${Interviews.markOf(doc, row.id) || ""}${row.id === current ? " now" : ""}`
+    }
+  )));
+}
+function InterviewTally({ rows, doc }) {
+  if (!rows.length) return null;
+  const good = rows.filter((row) => Interviews.markOf(doc, row.id) === "good").length;
+  const again = rows.filter((row) => Interviews.markOf(doc, row.id) === "again").length;
+  const fresh = rows.length - good - again;
+  return /* @__PURE__ */ React.createElement("p", { className: "tally" }, good > 0 && /* @__PURE__ */ React.createElement("span", null, T(`${good} 道已练好`, `${good} good`)), again > 0 && /* @__PURE__ */ React.createElement("span", null, T(`${again} 道要再练`, `${again} to say again`)), fresh > 0 && /* @__PURE__ */ React.createElement("span", null, T(`${fresh} 道还没练`, `${fresh} new`)));
+}
+function InterviewSizeFilter({ size, setSize }) {
+  return /* @__PURE__ */ React.createElement("div", { className: "seg sizes", role: "group", "aria-label": T("雇主规模", "Size of employer") }, [["", "全部", "All"], ...INTERVIEW_SIZES].map(([key, zh, en]) => /* @__PURE__ */ React.createElement("button", { key, type: "button", "aria-pressed": key === size, onClick: () => setSize(key) }, T(zh, en))));
+}
+function interviewDate(value, weekday) {
+  const date = new Date(value || NaN);
+  if (!Number.isFinite(+date)) return "";
+  return new Intl.DateTimeFormat(T("zh-CN", "en-CA"), {
+    weekday,
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    hourCycle: "h23"
+  }).format(date);
+}
+function interviewQuestionsFor(rows, job, details) {
+  if (!rows || !details.industry || !details.size) return [];
+  return Interviews.choose(rows, details.industry, details.size, job.role || "", job.company || "");
+}
+function InterviewsHome({ iv, applications, go, size, setSize, query, setQuery }) {
+  const heading = useInterviewHeading();
+  const search = useRef(null);
+  const doc = iv.practice.value, rows = iv.bank.rows;
+  const questions = useMemo(() => (rows || []).filter((row) => row.type === "question"), [rows]);
+  const now = /* @__PURE__ */ new Date();
+  const entries = doc ? applications.map((item) => ({ ...item, interview: Interviews.details(doc, item.job) })) : [];
+  const upcoming = entries.filter(({ interview, where }) => !["closed", "withdrawn"].includes(where) && +new Date(interview.at) >= +now).sort((a, b) => new Date(a.interview.at) - new Date(b.interview.at));
+  const sent = entries.filter((item) => item.group === "sent");
+  const undated = sent.filter((item) => !item.interview.at && ["sent", "talking"].includes(item.where)).sort((a, b) => new Date(b.stamp || 0) - new Date(a.stamp || 0));
+  const [next, ...later] = upcoming;
+  const days = next ? Book.daysBetween(localISO(now), localISO(new Date(next.interview.at))) : null;
+  const title = days === 0 ? T("今天有面试", "Interview today") : days === 1 ? T("明天有面试", "Interview tomorrow") : next ? T(`${days} 天后面试`, `Interview in ${days} days`) : T("面试", "Interviews");
+  const nextQuestions = next ? interviewQuestionsFor(rows, next.job, next.interview) : [];
+  const nextLinks = (list, label, dayOf) => list.length > 0 && /* @__PURE__ */ React.createElement("div", { className: "nextup" }, /* @__PURE__ */ React.createElement("h3", null, label), list.slice(0, 3).map((item) => /* @__PURE__ */ React.createElement(InterviewLink, { className: "nx", key: item.job.id, go, page: "application", id: item.job.id }, /* @__PURE__ */ React.createElement("span", null, dayOf(item)), /* @__PURE__ */ React.createElement("b", null, item.job.company), /* @__PURE__ */ React.createElement(Icon, { name: "chevron", size: 14 }))));
+  const term = query.trim().toLowerCase();
+  const found = term ? questions.filter((row) => Interviews.matches(row, "", size) && row.text.toLowerCase().includes(term)) : [];
+  const [show, setShow] = useState(40);
+  const clear = () => {
+    setQuery("");
+    setShow(40);
+    search.current?.focus();
+  };
+  const onSearchFocus = () => {
+    if (matchMedia("(max-width: 760px)").matches) search.current?.closest(".find")?.scrollIntoView({ block: "start" });
+  };
+  return /* @__PURE__ */ React.createElement("div", { className: "today iv-page", "data-interviews": "home" }, /* @__PURE__ */ React.createElement("section", { className: "sheet", "aria-label": T("你的面试", "Your interviews") }, /* @__PURE__ */ React.createElement("h1", { ref: heading, tabIndex: -1 }, title), next && /* @__PURE__ */ React.createElement("article", { className: "now-card" }, /* @__PURE__ */ React.createElement("p", { className: "kind" }, interviewDate(next.interview.at, "short")), /* @__PURE__ */ React.createElement("h2", null, next.job.company), /* @__PURE__ */ React.createElement("p", { className: "role" }, next.job.role), /* @__PURE__ */ React.createElement(InterviewBars, { rows: nextQuestions, doc }), /* @__PURE__ */ React.createElement(InterviewTally, { rows: nextQuestions, doc }), /* @__PURE__ */ React.createElement("div", { className: "acts" }, nextQuestions.length > 0 && /* @__PURE__ */ React.createElement(InterviewLink, { className: "btn", go, page: "practise", id: next.job.id }, /* @__PURE__ */ React.createElement(InterviewIcon, { name: "mic", size: 16 }), T("练习", "Practise")), /* @__PURE__ */ React.createElement(InterviewLink, { className: nextQuestions.length ? "btn ghost" : "btn", go, page: "application", id: next.job.id }, T("查看流程", "See the steps")))), !doc ? /* @__PURE__ */ React.createElement(InterviewReadStatus, { iv, kind: "practice" }) : /* @__PURE__ */ React.createElement(React.Fragment, null, !next && /* @__PURE__ */ React.createElement("p", { className: "iv-sheet-empty" }, T("还没有安排面试。", "No interviews scheduled.")), nextLinks(later, T("之后的面试", "After that"), (item) => shortDay(item.interview.at.slice(0, 10))), nextLinks(undated, T("已投递，日期未定", "Sent, no date yet"), (item) => shortDay(item.stamp)), /* @__PURE__ */ React.createElement(InterviewLink, { className: "allfor", go, tab: "tracker" }, sent.length ? T(`全部 ${sent.length} 份申请`, `All ${sent.length} applications`) : T("全部申请", "All applications"), /* @__PURE__ */ React.createElement(Icon, { name: "chevron", size: 14 })))), /* @__PURE__ */ React.createElement("section", { className: "records", "aria-label": T("按雇主类型查题", "Questions by kind of employer") }, rows ? /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("div", { className: "find" }, /* @__PURE__ */ React.createElement("label", { className: "field" }, /* @__PURE__ */ React.createElement(Icon, { name: "search" }), /* @__PURE__ */ React.createElement("span", { className: "sr-only" }, T("搜索面试题", "Search the questions")), /* @__PURE__ */ React.createElement(
+    "input",
+    {
+      type: "search",
+      id: "iv-search",
+      ref: search,
+      value: query,
+      onFocus: onSearchFocus,
+      placeholder: T(`搜索 ${questions.length} 道题`, `Search ${interviewCount(questions.length)}`),
+      onChange: (event) => {
+        setQuery(event.target.value);
+        setShow(40);
+      }
+    }
+  )), /* @__PURE__ */ React.createElement(InterviewSizeFilter, { size, setSize: (key) => {
+    setSize(key);
+    setShow(40);
+  } })), term ? /* @__PURE__ */ React.createElement("div", { id: "iv-results" }, /* @__PURE__ */ React.createElement("p", { className: "sr-only", role: "status" }, interviewCount(found.length)), found.length ? /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement(InterviewQuestions, { rows: found.slice(0, show), doc, kinds: true, sources: true, key: term + size }), found.length > show && /* @__PURE__ */ React.createElement("button", { className: "btn iv-more", type: "button", onClick: () => setShow(show + 40) }, T("显示更多题目", "Show more questions"))) : /* @__PURE__ */ React.createElement("div", { className: "empty" }, /* @__PURE__ */ React.createElement("h2", null, T(`没有包含“${query.trim()}”的题目`, `No question has “${query.trim()}”`)), /* @__PURE__ */ React.createElement("button", { type: "button", className: "btn", onClick: clear }, T("清除搜索", "Clear search")))) : /* @__PURE__ */ React.createElement(InterviewKinds, { rows, size, go })) : /* @__PURE__ */ React.createElement(InterviewReadStatus, { iv, kind: "bank" })));
+}
+function InterviewKinds({ rows, size, go }) {
+  const sections = INTERVIEW_GROUPS.map(([zh, en, group]) => ({
+    title: T(zh, en),
+    types: group.map(([id]) => {
+      const matches = rows.filter((row) => Interviews.matches(row, id, size));
+      return { id, hasRows: matches.length > 0, count: matches.filter((row) => row.type === "question").length };
+    }).filter((type) => type.hasRows)
+  })).filter((section) => section.types.length);
+  if (!sections.length) return /* @__PURE__ */ React.createElement("p", { className: "hint" }, T("没有这个规模的资料。", "No material for this employer size."));
+  return sections.map(({ title, types }) => /* @__PURE__ */ React.createElement("section", { className: "kinds", key: title }, /* @__PURE__ */ React.createElement("h2", null, title), /* @__PURE__ */ React.createElement("ul", null, types.map(({ id, count }) => /* @__PURE__ */ React.createElement("li", { key: id }, /* @__PURE__ */ React.createElement(InterviewLink, { go, page: "employer", id }, /* @__PURE__ */ React.createElement("i", null, /* @__PURE__ */ React.createElement(InterviewIcon, { name: id, size: 20 })), /* @__PURE__ */ React.createElement("span", null, /* @__PURE__ */ React.createElement("b", null, interviewIndustry(id)), /* @__PURE__ */ React.createElement("small", null, interviewCount(count)))))))));
+}
+function interviewPlace(row) {
+  return row.where.map(([industry, size]) => `${interviewIndustry(industry)} · ${interviewSize(size)}`).join(T("；", "; "));
+}
+function interviewStepList(row, step = "") {
+  const current = row.steps.findIndex((item) => item.name.toLowerCase() === step.trim().toLowerCase());
+  return /* @__PURE__ */ React.createElement("ol", { className: "steps", "data-compact": row.steps.length > 6 ? "true" : void 0 }, row.steps.map(({ name, note }, index) => /* @__PURE__ */ React.createElement(
+    "li",
+    {
+      key: index,
+      className: index === current ? "next" : index < current ? "past" : "",
+      "aria-current": index === current ? "step" : void 0
+    },
+    /* @__PURE__ */ React.createElement("b", null, name),
+    note && /* @__PURE__ */ React.createElement("small", null, note)
+  )));
+}
+function InterviewProcess({ row, timeline = false, step = "", showPlace = false }) {
+  const length = row.length && row.length !== "not stated" ? row.length : "";
+  return /* @__PURE__ */ React.createElement(React.Fragment, null, showPlace && /* @__PURE__ */ React.createElement("p", { className: "iv-process-name" }, row.employer && `${row.employer} · `, interviewPlace(row)), timeline && row.steps.length > 0 ? interviewStepList(row, step) : row.steps.length ? /* @__PURE__ */ React.createElement("ol", null, row.steps.map(({ name, note }, index) => /* @__PURE__ */ React.createElement("li", { key: index }, name, note && /* @__PURE__ */ React.createElement("small", null, note)))) : /* @__PURE__ */ React.createElement("p", null, row.text), length && /* @__PURE__ */ React.createElement("p", { className: "iv-process-length" }, length), /* @__PURE__ */ React.createElement(InterviewSources, { row }));
+}
+function InterviewFirms({ rows, firstOpen = false, showPlace = false }) {
+  return /* @__PURE__ */ React.createElement("div", { className: "firms" }, rows.map((row, index) => /* @__PURE__ */ React.createElement("details", { key: row.id, open: firstOpen && index === 0 ? true : void 0 }, /* @__PURE__ */ React.createElement("summary", null, row.employer || interviewIndustry(row.industry), /* @__PURE__ */ React.createElement("small", null, showPlace ? interviewPlace(row) : interviewSize(row.size)), /* @__PURE__ */ React.createElement(Icon, { name: "chevron", size: 14 })), /* @__PURE__ */ React.createElement(InterviewProcess, { row }))));
+}
+function InterviewPlainRows({ rows, sources = true, context }) {
+  return /* @__PURE__ */ React.createElement("ul", { className: "plain-list" }, rows.map((row) => /* @__PURE__ */ React.createElement("li", { key: row.id }, row.text, context?.(row) && /* @__PURE__ */ React.createElement("small", { className: "iv-row-context" }, context(row)), sources && /* @__PURE__ */ React.createElement(InterviewSources, { row }))));
+}
+function InterviewEmployer({ id, iv, size, setSize, go }) {
+  const heading = useInterviewHeading(id);
+  const doc = iv.practice.value, rows = iv.bank.rows;
+  const of = (type) => (rows || []).filter((row) => row.type === type && Interviews.matches(row, id, size));
+  const questions = of("question"), process = of("process"), difference = of("difference"), ask = of("ask"), rules = of("rule");
+  return /* @__PURE__ */ React.createElement("div", { className: "iv-page", "data-interviews": "employer" }, /* @__PURE__ */ React.createElement(InterviewBack, { go }, T("所有雇主", "All employers")), /* @__PURE__ */ React.createElement("header", { className: "kind-head" }, /* @__PURE__ */ React.createElement("h1", { ref: heading, tabIndex: -1 }, /* @__PURE__ */ React.createElement("i", null, /* @__PURE__ */ React.createElement(InterviewIcon, { name: id, size: 24 })), interviewIndustry(id)), /* @__PURE__ */ React.createElement(InterviewSizeFilter, { size, setSize })), rows ? /* @__PURE__ */ React.createElement("div", { className: "kind-grid" }, /* @__PURE__ */ React.createElement("section", null, /* @__PURE__ */ React.createElement("div", { className: "part-h" }, /* @__PURE__ */ React.createElement("h2", { className: "iv-h" }, interviewCount(questions.length))), /* @__PURE__ */ React.createElement(InterviewQuestions, { rows: questions, doc, sources: true, key: id + size })), /* @__PURE__ */ React.createElement("aside", null, process.length > 0 && /* @__PURE__ */ React.createElement("section", null, /* @__PURE__ */ React.createElement("h2", { className: "iv-h" }, T("招聘流程", "How they hire")), /* @__PURE__ */ React.createElement(InterviewFirms, { rows: process, firstOpen: true, key: id + size })), difference.length > 0 && /* @__PURE__ */ React.createElement("section", { className: "part" }, /* @__PURE__ */ React.createElement("h2", { className: "iv-h" }, T("有哪些不同", "What is different")), /* @__PURE__ */ React.createElement(InterviewPlainRows, { rows: difference })), ask.length > 0 && /* @__PURE__ */ React.createElement("section", { className: "part" }, /* @__PURE__ */ React.createElement("h2", { className: "iv-h" }, T("可以问他们", "Ask them")), /* @__PURE__ */ React.createElement(InterviewPlainRows, { rows: ask })), rules.length > 0 && /* @__PURE__ */ React.createElement("details", { className: "part" }, /* @__PURE__ */ React.createElement("summary", null, T("相关规定", "Related rules")), /* @__PURE__ */ React.createElement(InterviewPlainRows, { rows: rules })))) : /* @__PURE__ */ React.createElement(InterviewReadStatus, { iv, kind: "bank" }));
+}
+function InterviewMeeting({ details, doc, rows, job, edit, go }) {
+  const { at, how, step } = details;
+  const format = INTERVIEW_FORMATS.find(([key]) => key === how);
+  const left = rows.filter((row) => Interviews.markOf(doc, row.id) !== "good").length;
+  const practiceLabel = left && left < rows.length ? T(`练习剩下的 ${left} 道`, `Practise the ${left} left`) : T(`练习 ${rows.length} 道题`, `Practise ${interviewCount(rows.length)}`);
+  return /* @__PURE__ */ React.createElement("section", { className: "meet", "aria-label": T("面试安排", "Interview details") }, /* @__PURE__ */ React.createElement("h2", null, interviewDate(at, "long") || T("日期未定", "No date yet")), /* @__PURE__ */ React.createElement("p", null, [step, format && T(format[1], format[2])].filter(Boolean).join(" · ")), rows.length > 0 && /* @__PURE__ */ React.createElement(InterviewLink, { className: "btn", go, page: "practise", id: job.id }, /* @__PURE__ */ React.createElement(InterviewIcon, { name: "mic", size: 16 }), practiceLabel), /* @__PURE__ */ React.createElement(InterviewBars, { rows, doc }), /* @__PURE__ */ React.createElement(InterviewTally, { rows, doc }), /* @__PURE__ */ React.createElement("details", { className: "iv-schedule" }, /* @__PURE__ */ React.createElement("summary", null, at ? T("编辑面试安排", "Edit interview details") : T("填写面试安排", "Add interview details"), /* @__PURE__ */ React.createElement(Icon, { name: "chevron", size: 14 })), /* @__PURE__ */ React.createElement("div", { className: "iv-when-fields" }, /* @__PURE__ */ React.createElement("label", null, T("面试日期和时间", "Interview date and time"), /* @__PURE__ */ React.createElement("input", { type: "datetime-local", value: at, onChange: (event) => edit("at", event.target.value) })), /* @__PURE__ */ React.createElement("label", null, T("面试形式", "Interview format"), /* @__PURE__ */ React.createElement("select", { value: how, onChange: (event) => edit("how", event.target.value) }, /* @__PURE__ */ React.createElement("option", { value: "" }, T("选择形式", "Choose format")), INTERVIEW_FORMATS.map(([key, zh, en]) => /* @__PURE__ */ React.createElement("option", { key, value: key }, T(zh, en))))), /* @__PURE__ */ React.createElement("label", null, T("面试阶段", "Interview step"), /* @__PURE__ */ React.createElement("input", { type: "text", value: step, onChange: (event) => edit("step", event.target.value) })))));
+}
+function InterviewPreviews({ title, rows, type, industry, size }) {
+  const result = Interviews.nearby(rows, type, industry, size);
+  const shown = result.rows.slice(0, 3);
+  const generic = type === "ask" && result.exact ? rows.filter((row) => row.type === "ask" && Interviews.matches(row, "any", size) && !shown.includes(row)).slice(0, 3 - shown.length) : [];
+  return /* @__PURE__ */ React.createElement("section", null, /* @__PURE__ */ React.createElement("h2", { className: "iv-h" }, title), !result.exact && /* @__PURE__ */ React.createElement("p", { className: "hint" }, shown.length ? T("没有匹配的资料，以下是最接近的例子。", "No matching material. These are the closest examples.") : T("还没有这类资料。", "No material for this yet.")), shown.length > 0 && /* @__PURE__ */ React.createElement(
+    InterviewPlainRows,
+    {
+      rows: [...shown, ...generic],
+      context: (row) => Interviews.matches(row, industry, size) || row.where.some(([i]) => i === "any") ? "" : interviewPlace(row)
+    }
+  ));
+}
+function InterviewPanel({ job, iv, go }) {
+  useEffect(() => {
+    iv.open();
+  }, []);
+  const doc = iv.practice.value, rows = iv.bank.rows;
+  if (!doc) return /* @__PURE__ */ React.createElement("div", { className: "iv-panel" }, /* @__PURE__ */ React.createElement(InterviewReadStatus, { iv, kind: "practice" }), iv.bank.error && /* @__PURE__ */ React.createElement(InterviewReadStatus, { iv, kind: "bank" }));
+  const details = Interviews.details(doc, job), { industry, size, step } = details;
+  const picked = interviewQuestionsFor(rows, job, details);
+  const edit = (key, value) => iv.update("apps", job.id, { [key]: value }, 500);
+  const result = rows && industry && size ? Interviews.nearby(rows, "process", industry, size) : null;
+  const [primary, ...other] = result?.rows || [];
+  return /* @__PURE__ */ React.createElement("div", { className: "iv-panel" }, /* @__PURE__ */ React.createElement(InterviewMeeting, { details, doc, rows: picked, job, edit, go }), /* @__PURE__ */ React.createElement("section", { className: "part" }, /* @__PURE__ */ React.createElement("div", { className: "part-h" }, /* @__PURE__ */ React.createElement("h2", { className: "iv-h" }, T("面试流程", "The steps")), /* @__PURE__ */ React.createElement("div", { className: "pick" }, /* @__PURE__ */ React.createElement("select", { "aria-label": T("雇主行业", "Kind of employer"), value: industry, onChange: (event) => edit("industry", event.target.value) }, /* @__PURE__ */ React.createElement("option", { value: "" }, T("选择行业", "Choose industry")), Object.entries(INTERVIEW_INDUSTRIES).map(([id, labels]) => /* @__PURE__ */ React.createElement("option", { key: id, value: id }, T(...labels)))), /* @__PURE__ */ React.createElement("select", { "aria-label": T("雇主规模", "Size of employer"), value: size, onChange: (event) => edit("size", event.target.value) }, /* @__PURE__ */ React.createElement("option", { value: "" }, T("选择规模", "Choose size")), INTERVIEW_SIZES.map(([id, , , zh, en]) => /* @__PURE__ */ React.createElement("option", { key: id, value: id }, T(zh, en)))))), !rows ? /* @__PURE__ */ React.createElement(InterviewReadStatus, { iv, kind: "bank" }) : !result ? /* @__PURE__ */ React.createElement("p", { className: "hint" }, T("选择行业和规模，查看流程和面试题。", "Choose an industry and size to see steps and questions.")) : /* @__PURE__ */ React.createElement(React.Fragment, null, !result.exact && /* @__PURE__ */ React.createElement("p", { className: "hint" }, primary ? T("没有匹配的流程，以下是最接近的例子。", "No matching process. Here is the closest example.") : T("还没有面试流程资料。", "No hiring process is available yet.")), primary && /* @__PURE__ */ React.createElement(InterviewProcess, { row: primary, timeline: true, step: result.exact ? step : "", showPlace: true }), other.length > 0 && /* @__PURE__ */ React.createElement(InterviewFirms, { rows: other.slice(0, 2), showPlace: true, key: industry + size }))), result && /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("section", { className: "part" }, /* @__PURE__ */ React.createElement("div", { className: "part-h" }, /* @__PURE__ */ React.createElement("h2", { className: "iv-h" }, T(`可能会问的 ${picked.length} 道题`, `${interviewCount(picked.length)} to expect`))), !picked.some((row) => Interviews.matches(row, industry, size)) && /* @__PURE__ */ React.createElement("p", { className: "hint" }, picked.length ? T("没有匹配的题目，以下是相关练习题。", "No matching questions. These are related practice questions.") : T("还没有适合这份申请的题目。", "No questions for this application yet.")), /* @__PURE__ */ React.createElement(
+    InterviewQuestions,
+    {
+      rows: picked,
+      doc,
+      context: (row) => Interviews.matches(row, industry, size) || row.where.some(([i]) => i === "any") ? "" : interviewPlace(row),
+      key: industry + size
+    }
+  )), /* @__PURE__ */ React.createElement("div", { className: "two" }, /* @__PURE__ */ React.createElement(InterviewPreviews, { title: T("有哪些不同", "What is different"), type: "difference", rows, industry, size }), /* @__PURE__ */ React.createElement(InterviewPreviews, { title: T("可以问他们", "Ask them"), type: "ask", rows, industry, size }))));
+}
+function InterviewKitApplication({ item, iv, go }) {
+  const heading = useInterviewHeading(item.job.id);
+  return /* @__PURE__ */ React.createElement("div", { className: "job-detail-sheet", "data-interviews": "application" }, /* @__PURE__ */ React.createElement(InterviewBack, { go }, T("面试", "Interviews")), /* @__PURE__ */ React.createElement("div", { className: "jobpage" }, /* @__PURE__ */ React.createElement("div", { className: "job-main" }, /* @__PURE__ */ React.createElement("header", { className: "jh" }, /* @__PURE__ */ React.createElement("h1", { ref: heading, tabIndex: -1 }, item.job.company), /* @__PURE__ */ React.createElement("p", { className: "jh-role" }, item.job.role), item.job.location && /* @__PURE__ */ React.createElement("p", { className: "facts" }, item.job.location)), /* @__PURE__ */ React.createElement("nav", { className: "jt iv-tabs", "aria-label": T("申请详情", "Application details") }, /* @__PURE__ */ React.createElement("a", { "aria-current": "page", href: tabHref("interviews") + interviewHash("application", item.job.id) }, T("面试", "Interview")), /* @__PURE__ */ React.createElement("a", { href: kitHref(item.kit) }, T("投递材料包", "Apply kit"))), /* @__PURE__ */ React.createElement(InterviewPanel, { job: item.job, iv, go }))));
+}
+const interviewClockText = (seconds) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+function InterviewRound({ rows, job, iv, go }) {
+  const doc = iv.practice.value;
+  const [queue, setQueue] = useState(() => Interviews.round(rows, doc));
+  const [index, setIndex] = useState(0), [results, setResults] = useState({});
+  const [shown, setShown] = useState(false), [paused, setPaused] = useState(false), [seconds, setSeconds] = useState(0);
+  const clock = useRef({ start: performance.now(), elapsed: 0 });
+  const row = queue[index];
+  const heading = useInterviewHeading(index, shown, queue);
+  const elapsed = () => clock.current.elapsed + (clock.current.start == null ? 0 : performance.now() - clock.current.start);
+  const sampleSeconds = () => Math.floor(elapsed() / 1e3);
+  useEffect(() => {
+    if (!row || shown || paused) return;
+    const timer = setInterval(() => setSeconds(sampleSeconds()), 250);
+    return () => clearInterval(timer);
+  }, [row, shown, paused]);
+  const stop = () => {
+    clock.current = { start: null, elapsed: elapsed() };
+    setSeconds(sampleSeconds());
+  };
+  const toggle = () => {
+    if (paused) clock.current.start = performance.now();
+    else stop();
+    setPaused(!paused);
+  };
+  const reveal = () => {
+    stop();
+    setShown(true);
+  };
+  const resetClock = () => {
+    clock.current = { start: performance.now(), elapsed: 0 };
+    setSeconds(0);
+    setPaused(false);
+    setShown(false);
+  };
+  const mark = (value) => {
+    if (!shown || !row) return;
+    setResults({ ...results, [row.id]: value });
+    iv.update("marks", row.id, { mark: value, at: (/* @__PURE__ */ new Date()).toISOString() });
+    resetClock();
+    setIndex(index + 1);
+  };
+  const back = /* @__PURE__ */ React.createElement(InterviewBack, { go, page: "application", id: job.id }, job.company);
+  if (!row) {
+    const again = queue.filter((item) => results[item.id] === "again");
+    const good = queue.filter((item) => results[item.id] === "good");
+    return /* @__PURE__ */ React.createElement("div", { className: "ask-page done", "data-interviews": "done" }, back, /* @__PURE__ */ React.createElement("div", { className: "answered" }, /* @__PURE__ */ React.createElement("section", { className: "ask" }, /* @__PURE__ */ React.createElement("div", { className: "ask-top" }, /* @__PURE__ */ React.createElement(InterviewBars, { rows, doc })), /* @__PURE__ */ React.createElement("div", { className: "ask-body" }, /* @__PURE__ */ React.createElement("h1", { ref: heading, tabIndex: -1 }, again.length ? T(`${good.length} 道已练好，${again.length} 道要再练`, `${good.length} good, ${again.length} to say again`) : T(`${queue.length} 道都练好了`, `All ${queue.length} good`))), /* @__PURE__ */ React.createElement("div", { className: "acts" }, again.length ? /* @__PURE__ */ React.createElement("button", { type: "button", className: "btn", onClick: () => {
+      resetClock();
+      setResults({});
+      setQueue(again);
+      setIndex(0);
+    } }, T(`再练 ${again.length} 道`, `Say the ${again.length} again`)) : /* @__PURE__ */ React.createElement(InterviewLink, { className: "btn", go, page: "application", id: job.id }, T("完成", "Done")))), /* @__PURE__ */ React.createElement("section", { className: "paper", "aria-label": T("本轮题目", "Questions from this round") }, /* @__PURE__ */ React.createElement(InterviewQuestions, { rows: [...again, ...good], doc }))));
+  }
+  const remaining = queue.length - index;
+  const long = row.text.length > 95 ? "long" : row.text.length > 45 ? "mid" : "";
+  const short = ["pay", "practical", "closing"].includes(row.topic);
+  const usual = short ? T("通常 30–60 秒", "Usually 30–60 seconds") : T("通常 1–2 分钟", "Usually 1–2 minutes");
+  const onKey = (event) => {
+    if (event.isDefaultPrevented() || event.repeat || event.nativeEvent.isComposing || event.metaKey || event.ctrlKey || event.altKey || event.target.closest('input,textarea,select,[contenteditable="true"]')) return;
+    if (!shown && event.key === " " && !event.target.closest("button,a")) {
+      event.preventDefault();
+      reveal();
+    }
+    if (shown && event.key === "1") mark("again");
+    if (shown && event.key === "2") mark("good");
+  };
+  const card = /* @__PURE__ */ React.createElement("section", { className: "ask" }, /* @__PURE__ */ React.createElement("div", { className: "ask-top" }, /* @__PURE__ */ React.createElement(InterviewBars, { rows, doc, current: row.id }), /* @__PURE__ */ React.createElement("span", null, remaining === 1 ? T("最后一道", "Last one") : T(`还剩 ${remaining} 道`, `${remaining} left`))), /* @__PURE__ */ React.createElement("div", { className: "ask-body" }, /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("p", { className: "topic" }, interviewTopic(row.topic)), /* @__PURE__ */ React.createElement("h1", { ref: heading, tabIndex: -1, className: long }, row.text)), shown ? /* @__PURE__ */ React.createElement("p", { className: "took" }, /* @__PURE__ */ React.createElement(InterviewIcon, { name: "clock", size: 16 }), T(`用时 ${interviewClockText(seconds)}`, `You took ${interviewClockText(seconds)}`)) : /* @__PURE__ */ React.createElement("div", { className: "iv-timer" }, /* @__PURE__ */ React.createElement("button", { type: "button", className: "clock", onClick: toggle, "aria-label": paused ? T("继续计时", "Resume timer") : T("暂停计时", "Pause timer") }, /* @__PURE__ */ React.createElement("svg", { className: "dial", viewBox: "0 0 100 100", "aria-hidden": "true" }, /* @__PURE__ */ React.createElement("circle", { className: "track", cx: "50", cy: "50", r: "46" }), seconds > 0 && /* @__PURE__ */ React.createElement(
+    "circle",
+    {
+      className: "fill",
+      cx: "50",
+      cy: "50",
+      r: "46",
+      pathLength: "100",
+      strokeDasharray: `${Math.min(100, seconds * 100 / (short ? 60 : 120))} 100`
+    }
+  )), /* @__PURE__ */ React.createElement("time", null, interviewClockText(seconds)), /* @__PURE__ */ React.createElement("i", { className: "ps" }, /* @__PURE__ */ React.createElement(InterviewIcon, { name: paused ? "play" : "pause" }))), /* @__PURE__ */ React.createElement("p", null, usual))), /* @__PURE__ */ React.createElement("div", { className: "acts" }, shown ? /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("button", { type: "button", className: "btn line", "aria-keyshortcuts": "1", onClick: () => mark("again") }, /* @__PURE__ */ React.createElement(InterviewIcon, { name: "again" }), T("再练", "Again")), /* @__PURE__ */ React.createElement("button", { type: "button", className: "btn", "aria-keyshortcuts": "2", onClick: () => mark("good") }, /* @__PURE__ */ React.createElement(Icon, { name: "check" }), T("练好了", "Good"))) : /* @__PURE__ */ React.createElement("button", { type: "button", className: "btn", onClick: reveal }, T("看一个好回答", "Show a good answer"))));
+  return /* @__PURE__ */ React.createElement("div", { className: "ask-page", "data-interviews": shown ? "answer" : "question", onKeyDown: onKey }, back, shown ? /* @__PURE__ */ React.createElement("div", { className: "answered" }, card, /* @__PURE__ */ React.createElement("section", { className: "paper", "aria-label": T("回答要点", "Answer guidance") }, /* @__PURE__ */ React.createElement(InterviewAnswer, { row }), /* @__PURE__ */ React.createElement("div", { className: "mine" }, /* @__PURE__ */ React.createElement("label", { htmlFor: "iv-my-answer" }, T("我的回答", "My answer")), /* @__PURE__ */ React.createElement(
+    "textarea",
+    {
+      id: "iv-my-answer",
+      value: Interviews.entry(doc, "answers", row.id)?.text || "",
+      onChange: (event) => iv.update("answers", row.id, { text: event.target.value, at: (/* @__PURE__ */ new Date()).toISOString() }, 600)
+    }
+  )))) : card);
+}
+function InterviewPractice({ job, iv, go }) {
+  const doc = iv.practice.value, rows = iv.bank.rows;
+  const picked = doc && job ? interviewQuestionsFor(rows, job, Interviews.details(doc, job)) : [];
+  if (picked.length) return /* @__PURE__ */ React.createElement(InterviewRound, { rows: picked, job, iv, go, key: job.id });
+  return /* @__PURE__ */ React.createElement("div", { className: "iv-page" }, /* @__PURE__ */ React.createElement(InterviewBack, { go, page: "application", id: job?.id }, job?.company || T("面试", "Interviews")), /* @__PURE__ */ React.createElement("h1", { tabIndex: -1 }, T("练习", "Practise")), !doc && /* @__PURE__ */ React.createElement(InterviewReadStatus, { iv, kind: "practice" }), !rows && /* @__PURE__ */ React.createElement(InterviewReadStatus, { iv, kind: "bank" }), doc && rows && /* @__PURE__ */ React.createElement("p", null, job ? T("请在申请的面试标签中选择行业和规模，查看可练习的题目。", "Choose an industry and size on the Interview tab to see questions to practise.") : T("找不到这份申请。", "This application could not be found.")));
+}
+function InterviewsView({ route, iv, applications, standalone, go, renderJob }) {
+  const [size, setSize] = useState(""), [query, setQuery] = useState("");
+  useEffect(() => {
+    iv.open();
+  }, [iv.connected]);
+  const item = applications.find(({ job }) => String(job.id) === route.id) || standalone;
+  if (route.page === "practise") return /* @__PURE__ */ React.createElement(InterviewPractice, { job: item?.job, iv, go });
+  if (route.page === "employer" && Object.hasOwn(INTERVIEW_INDUSTRIES, route.id)) {
+    return /* @__PURE__ */ React.createElement(InterviewEmployer, { id: route.id, iv, size, setSize, go });
+  }
+  if (route.page === "application") {
+    if (item) return item.kitOnly ? /* @__PURE__ */ React.createElement(InterviewKitApplication, { item, iv, go }) : renderJob(item.job);
+    return /* @__PURE__ */ React.createElement("div", { className: "iv-page" }, /* @__PURE__ */ React.createElement(InterviewBack, { go }, T("面试", "Interviews")), /* @__PURE__ */ React.createElement("h1", { tabIndex: -1 }, T("找不到这份申请", "Application not found")));
+  }
+  return /* @__PURE__ */ React.createElement(InterviewsHome, { iv, applications, go, size, setSize, query, setQuery });
+}
 function kitLabel(value) {
   if (typeof value === "string") return value;
   const preferred = value?.[lang], fallback = value?.[lang === "zh" ? "en" : "zh"];
@@ -1774,7 +2748,7 @@ function KitPage({ kit, record, desk, go }) {
     });
   } }, /* @__PURE__ */ React.createElement("label", { htmlFor: "manual-step-text" }, T("下一步", "Next step")), /* @__PURE__ */ React.createElement("input", { id: "manual-step-text", value: manual, onChange: (e) => setManual(e.target.value) }), /* @__PURE__ */ React.createElement("button", { className: "btn", disabled: desk.busy || !manual.trim() }, T("添加步骤", "Add step")))), /* @__PURE__ */ React.createElement("a", { className: "btn", href: kit.postingUrl, target: "_blank", rel: "noreferrer" }, T("打开职位", "Open posting"), /* @__PURE__ */ React.createElement(Icon, { name: "open", size: 14 })), /* @__PURE__ */ React.createElement("button", { className: "btn", onClick: () => navigator.clipboard.writeText(location.href).catch(() => setDownloadError(T("复制失败，请手动复制地址。", "Copy failed. Copy the address manually."))) }, T("复制链接", "Copy link")), kit.jobRef && /* @__PURE__ */ React.createElement("button", { className: "btn", onClick: () => {
     window.dispatchEvent(new CustomEvent("jobapp:openlinked", { detail: kit.jobRef }));
-  } }, T("职位详情和 AI 提示词", "Job details and AI prompts"))))), /* @__PURE__ */ React.createElement("p", { className: "jh-role" }, kit.role), /* @__PURE__ */ React.createElement("p", { className: "kit-byline" }, kit.location && /* @__PURE__ */ React.createElement("span", null, kit.location), kit.optional && /* @__PURE__ */ React.createElement("span", null, T("可选", "Optional")), kit.deadline ? /* @__PURE__ */ React.createElement("span", null, T(`${ledgerDate(kit.deadline)} 截止`, `Closes ${ledgerDate(kit.deadline)}`)) : !record.appliedAt && /* @__PURE__ */ React.createElement("span", null, T("没写截止日", "No closing date")))), /* @__PURE__ */ React.createElement("section", { className: `your-part${record.appliedAt || state === "closed" ? " is-settled" : ""}`, "aria-labelledby": "your-part-title" }, /* @__PURE__ */ React.createElement("h2", { id: "your-part-title", className: "slip-flag" }, T("你要做的", "Your part")), record.appliedAt ? /* @__PURE__ */ React.createElement("p", { className: "sent-line" }, T(`${ledgerDate(record.appliedDate || record.appliedAt)} 已投递 · ${Ledger.age(record.appliedAt)} 天`, `Sent ${ledgerDate(record.appliedDate || record.appliedAt)} · ${Ledger.age(record.appliedAt)} days`), !record.outcome && T("，暂无回复", ", no reply yet"), record.outcome && /* @__PURE__ */ React.createElement(React.Fragment, null, " · ", state === "working" ? stateName(state) : kitOutcomeLabel(record.outcome))) : state === "closed" ? /* @__PURE__ */ React.createElement("p", null, T("这份申请已结束", "This application is closed")) : /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("ol", { className: "your-steps" }, current && stepRow(current)), steps.length > 1 && /* @__PURE__ */ React.createElement("details", { className: "other-handoff" }, /* @__PURE__ */ React.createElement("summary", null, T("其他步骤", "Other steps")), /* @__PURE__ */ React.createElement("ol", { className: "your-steps" }, steps.filter((step) => step.id !== current?.id).map(stepRow))), !open.length && /* @__PURE__ */ React.createElement("div", { className: "mark-sent" }, /* @__PURE__ */ React.createElement("button", { className: "btn btn-primary", "data-applied": kit.id, disabled: desk.busy, onClick: mark }, T("标记已投递", "Mark sent")), /* @__PURE__ */ React.createElement("span", null, T("记录今天的日期", "Records today’s date")))), /* @__PURE__ */ React.createElement(DeskError, { desk }))), /* @__PURE__ */ React.createElement("div", { className: `kit-working-bar${barActive && !record.appliedAt && state !== "closed" ? " is-active" : ""}`, style: { left: barLeft } }, /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("span", { className: "working-bar-label" }, T("你要做的", "Your part")), /* @__PURE__ */ React.createElement("b", null, record.appliedAt ? stateName(state) : current ? kitLabel(current.text) : T("材料已备好，可以投递", "Ready to send"))), !record.appliedAt && state !== "closed" && (current ? /* @__PURE__ */ React.createElement(React.Fragment, null, action(current, true), /* @__PURE__ */ React.createElement("button", { className: "btn", disabled: desk.busy, onClick: () => tick(current) }, T("完成这一步", "Done"))) : /* @__PURE__ */ React.createElement("button", { className: "btn btn-primary", disabled: desk.busy, onClick: mark }, T("标记已投递", "Mark sent"))), /* @__PURE__ */ React.createElement("span", { className: "working-copy-count", role: "status" }, T(`已复制 ${kit.answers.length} 项中的 ${copiedCount} 项`, `${copiedCount} of ${kit.answers.length} copied`))), /* @__PURE__ */ React.createElement("details", { className: "phone-steps" }, /* @__PURE__ */ React.createElement("summary", null, T("按顺序操作", "Steps in order")), /* @__PURE__ */ React.createElement("ol", null, kit.steps.map((step, i) => /* @__PURE__ */ React.createElement("li", { key: i }, kitLabel(step))))), /* @__PURE__ */ React.createElement("div", { className: "kit-columns" }, /* @__PURE__ */ React.createElement("section", { className: "materials-list" }, /* @__PURE__ */ React.createElement("div", { className: "section-line" }, /* @__PURE__ */ React.createElement("h2", null, T("材料", "Materials")), /* @__PURE__ */ React.createElement("span", { role: "status", className: copiedCount ? void 0 : "sr-only" }, T(`已复制 ${kit.answers.length} 项中的 ${copiedCount} 项`, `${copiedCount} of ${kit.answers.length} copied`))), resume, downloadError && /* @__PURE__ */ React.createElement("p", { className: "field-err", role: "alert" }, downloadError), /* @__PURE__ */ React.createElement(KitCopy, { id: `cover-${kit.id}`, label: T("求职信", "Cover letter"), value: kit.coverLetter || "", paper: true, onCopied: markCopied }), /* @__PURE__ */ React.createElement("div", { className: "answer-heading" }, /* @__PURE__ */ React.createElement("h3", null, T("表格答案", "Form answers")), kit.formNote && /* @__PURE__ */ React.createElement("details", { className: "form-note" }, /* @__PURE__ */ React.createElement("summary", null, T("填写说明", "Form notes")), /* @__PURE__ */ React.createElement("p", null, kitLabel(kit.formNote)))), /* @__PURE__ */ React.createElement("div", { className: "answers-list" }, answerGroups.map((group, index) => /* @__PURE__ */ React.createElement("section", { className: "answer-group", key: group.key, "aria-labelledby": `answer-group-${index}` }, /* @__PURE__ */ React.createElement("h4", { id: `answer-group-${index}` }, group.label), group.answers.map((answer) => /* @__PURE__ */ React.createElement(KitAnswer, { key: answer.id, kit, answer, record, busy: desk.busy, update, copied: answerWasCopied(answer), onCopied: markCopied }))))), kit.salary && /* @__PURE__ */ React.createElement("div", { className: "kit-salary" }, /* @__PURE__ */ React.createElement("label", null, /* @__PURE__ */ React.createElement("input", { type: "checkbox", checked: salary, onChange: (e) => setSalary(e.target.checked) }), T("表格确实要求期望薪资", "The form asks for expected salary")), salary && /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement(KitCopy, { id: `salary-${kit.id}`, label: T("期望薪资", "Expected salary"), value: kit.salary.text }), /* @__PURE__ */ React.createElement("p", { className: "hint" }, kitLabel(kit.salary.note), " ", /* @__PURE__ */ React.createElement("a", { href: kit.salary.source, target: "_blank", rel: "noreferrer" }, T("薪资来源", "Salary source")))))), /* @__PURE__ */ React.createElement("aside", { className: "steps-aside" }, /* @__PURE__ */ React.createElement("nav", { className: "answer-jumps", "aria-label": T("跳到表格答案", "Jump to form answers") }, /* @__PURE__ */ React.createElement("h2", null, T("表格答案", "Form answers")), answerGroups.map((group) => /* @__PURE__ */ React.createElement("button", { className: "answer-jump", key: group.key, onClick: () => {
+  } }, T("职位详情和 AI 提示词", "Job details and AI prompts"))))), /* @__PURE__ */ React.createElement("p", { className: "jh-role" }, kit.role), /* @__PURE__ */ React.createElement("p", { className: "kit-byline" }, kit.location && /* @__PURE__ */ React.createElement("span", null, kit.location), kit.optional && /* @__PURE__ */ React.createElement("span", null, T("可选", "Optional")), kit.deadline ? /* @__PURE__ */ React.createElement("span", null, T(`${ledgerDate(kit.deadline)} 截止`, `Closes ${ledgerDate(kit.deadline)}`)) : !record.appliedAt && /* @__PURE__ */ React.createElement("span", null, T("没写截止日", "No closing date")))), /* @__PURE__ */ React.createElement("nav", { className: "jt iv-tabs iv-kit-tabs", "aria-label": T("申请详情", "Application details") }, /* @__PURE__ */ React.createElement(InterviewLink, { go, page: "application", id: kit.jobRef?.id ?? `kit-${kit.id}`, region: Ledger.countryOf(kit) }, T("面试", "Interview")), /* @__PURE__ */ React.createElement("a", { "aria-current": "page", href: kitHref(kit) }, T("投递材料包", "Apply kit"))), /* @__PURE__ */ React.createElement("section", { className: `your-part${record.appliedAt || state === "closed" ? " is-settled" : ""}`, "aria-labelledby": "your-part-title" }, /* @__PURE__ */ React.createElement("h2", { id: "your-part-title", className: "slip-flag" }, T("你要做的", "Your part")), record.appliedAt ? /* @__PURE__ */ React.createElement("p", { className: "sent-line" }, T(`${ledgerDate(record.appliedDate || record.appliedAt)} 已投递 · ${Ledger.age(record.appliedAt)} 天`, `Sent ${ledgerDate(record.appliedDate || record.appliedAt)} · ${Ledger.age(record.appliedAt)} days`), !record.outcome && T("，暂无回复", ", no reply yet"), record.outcome && /* @__PURE__ */ React.createElement(React.Fragment, null, " · ", state === "working" ? stateName(state) : kitOutcomeLabel(record.outcome))) : state === "closed" ? /* @__PURE__ */ React.createElement("p", null, T("这份申请已结束", "This application is closed")) : /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("ol", { className: "your-steps" }, current && stepRow(current)), steps.length > 1 && /* @__PURE__ */ React.createElement("details", { className: "other-handoff" }, /* @__PURE__ */ React.createElement("summary", null, T("其他步骤", "Other steps")), /* @__PURE__ */ React.createElement("ol", { className: "your-steps" }, steps.filter((step) => step.id !== current?.id).map(stepRow))), !open.length && /* @__PURE__ */ React.createElement("div", { className: "mark-sent" }, /* @__PURE__ */ React.createElement("button", { className: "btn btn-primary", "data-applied": kit.id, disabled: desk.busy, onClick: mark }, T("标记已投递", "Mark sent")), /* @__PURE__ */ React.createElement("span", null, T("记录今天的日期", "Records today’s date")))), /* @__PURE__ */ React.createElement(DeskError, { desk }))), /* @__PURE__ */ React.createElement("div", { className: `kit-working-bar${barActive && !record.appliedAt && state !== "closed" ? " is-active" : ""}`, style: { left: barLeft } }, /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("span", { className: "working-bar-label" }, T("你要做的", "Your part")), /* @__PURE__ */ React.createElement("b", null, record.appliedAt ? stateName(state) : current ? kitLabel(current.text) : T("材料已备好，可以投递", "Ready to send"))), !record.appliedAt && state !== "closed" && (current ? /* @__PURE__ */ React.createElement(React.Fragment, null, action(current, true), /* @__PURE__ */ React.createElement("button", { className: "btn", disabled: desk.busy, onClick: () => tick(current) }, T("完成这一步", "Done"))) : /* @__PURE__ */ React.createElement("button", { className: "btn btn-primary", disabled: desk.busy, onClick: mark }, T("标记已投递", "Mark sent"))), /* @__PURE__ */ React.createElement("span", { className: "working-copy-count", role: "status" }, T(`已复制 ${kit.answers.length} 项中的 ${copiedCount} 项`, `${copiedCount} of ${kit.answers.length} copied`))), /* @__PURE__ */ React.createElement("details", { className: "phone-steps" }, /* @__PURE__ */ React.createElement("summary", null, T("按顺序操作", "Steps in order")), /* @__PURE__ */ React.createElement("ol", null, kit.steps.map((step, i) => /* @__PURE__ */ React.createElement("li", { key: i }, kitLabel(step))))), /* @__PURE__ */ React.createElement("div", { className: "kit-columns" }, /* @__PURE__ */ React.createElement("section", { className: "materials-list" }, /* @__PURE__ */ React.createElement("div", { className: "section-line" }, /* @__PURE__ */ React.createElement("h2", null, T("材料", "Materials")), /* @__PURE__ */ React.createElement("span", { role: "status", className: copiedCount ? void 0 : "sr-only" }, T(`已复制 ${kit.answers.length} 项中的 ${copiedCount} 项`, `${copiedCount} of ${kit.answers.length} copied`))), resume, downloadError && /* @__PURE__ */ React.createElement("p", { className: "field-err", role: "alert" }, downloadError), /* @__PURE__ */ React.createElement(KitCopy, { id: `cover-${kit.id}`, label: T("求职信", "Cover letter"), value: kit.coverLetter || "", paper: true, onCopied: markCopied }), /* @__PURE__ */ React.createElement("div", { className: "answer-heading" }, /* @__PURE__ */ React.createElement("h3", null, T("表格答案", "Form answers")), kit.formNote && /* @__PURE__ */ React.createElement("details", { className: "form-note" }, /* @__PURE__ */ React.createElement("summary", null, T("填写说明", "Form notes")), /* @__PURE__ */ React.createElement("p", null, kitLabel(kit.formNote)))), /* @__PURE__ */ React.createElement("div", { className: "answers-list" }, answerGroups.map((group, index) => /* @__PURE__ */ React.createElement("section", { className: "answer-group", key: group.key, "aria-labelledby": `answer-group-${index}` }, /* @__PURE__ */ React.createElement("h4", { id: `answer-group-${index}` }, group.label), group.answers.map((answer) => /* @__PURE__ */ React.createElement(KitAnswer, { key: answer.id, kit, answer, record, busy: desk.busy, update, copied: answerWasCopied(answer), onCopied: markCopied }))))), kit.salary && /* @__PURE__ */ React.createElement("div", { className: "kit-salary" }, /* @__PURE__ */ React.createElement("label", null, /* @__PURE__ */ React.createElement("input", { type: "checkbox", checked: salary, onChange: (e) => setSalary(e.target.checked) }), T("表格确实要求期望薪资", "The form asks for expected salary")), salary && /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement(KitCopy, { id: `salary-${kit.id}`, label: T("期望薪资", "Expected salary"), value: kit.salary.text }), /* @__PURE__ */ React.createElement("p", { className: "hint" }, kitLabel(kit.salary.note), " ", /* @__PURE__ */ React.createElement("a", { href: kit.salary.source, target: "_blank", rel: "noreferrer" }, T("薪资来源", "Salary source")))))), /* @__PURE__ */ React.createElement("aside", { className: "steps-aside" }, /* @__PURE__ */ React.createElement("nav", { className: "answer-jumps", "aria-label": T("跳到表格答案", "Jump to form answers") }, /* @__PURE__ */ React.createElement("h2", null, T("表格答案", "Form answers")), answerGroups.map((group) => /* @__PURE__ */ React.createElement("button", { className: "answer-jump", key: group.key, onClick: () => {
     const node = document.getElementById(`row-answer-${kit.id}-${group.answers[0].id}`);
     node?.scrollIntoView({ block: "start" });
     node?.focus({ preventScroll: true });
@@ -1892,6 +2866,8 @@ function sampleJobs(region = "canada") {
   const saved = Array.from({ length: 38 }, (_, i) => ({ id: `demo-saved-${i}`, company: i === 0 ? "Kittiwake Freight" : savedCompanies[i * 5 % 13], role: savedRoles[i * 3 % 11], status: "interested", priority: `T${i % 4 + 1}`, dateAdded: ago(i < 8 ? 35 + i * 4 : 2 + i % 25), location: savedPlaces[i * 2 % 7], salaryRange: "$65k – $80k", applicationDeadline: i === 0 ? day(9) : "", postingUrl: i < 3 ? `https://www.linkedin.com/jobs/view/900000000${i}` : `https://example.com/jobs/saved-${i}`, jdText: "SQL reporting and clear operational analysis." }));
   const sentRoles = ["Data Analyst", "Product Analyst", "Reporting Analyst", "Business Analyst", "Analytics Engineer", "Operations Analyst", "Junior Data Scientist"];
   const sent = Array.from({ length: 11 }, (_, i) => ({ id: `demo-waiting-${i}`, company: ["Maple Coast Bank", "Clearwater Supply", "Westport Research", "Bayside Housing", "Harrow & Vale"][i % 5], role: sentRoles[i * 3 % 7], status: "applied", priority: "T2", dateAdded: ago(3 + i * 3), appliedAt: ago(2 + i * 3 + (i === 10 ? 8 : 0)), location: savedPlaces[(i * 3 + 1) % 7], salaryRange: "$70k – $85k", applicationDeadline: "" }));
+  Object.assign(sent[0], { status: "interviewing", role: "Client Advisor", salaryRange: "$24 – $27 an hour" });
+  sent[2].appliedAt = ago(26);
   const prepared = { 2: { prepared: day(-1), need: "account", company: "Seabrook Housing", applicationDeadline: day(5), postingUrl: "https://example.com/careers" }, 3: { prepared: day(-1), need: "ready" }, 5: { prepared: day(-2), need: "consent", applicationDeadline: day(13) }, 6: { prepared: day(-2), hold: "Pays under the floor set for this search" }, 7: { prepared: day(-2), hold: "The posting looks expired" } };
   saved.forEach((j, i) => Object.assign(j, prepared[i]));
   return [...core.map((j) => j.id === "demo7" ? { ...j, status: "rejected" } : j), ...saved, ...sent, { id: "demo-talking", company: "Pine Bay Transit", role: "Operations Analyst", status: "interviewing", priority: "T1", dateAdded: ago(12), location: "Vancouver, BC", notes: "First call on Friday" }];
@@ -2047,7 +3023,8 @@ const PATHS = {
   hongkongJobs: "data/hongkong_jobs.json",
   chinaJobs: "data/china_jobs.json",
   diagnosis: "data/diagnosis.json",
-  applyProgress: "data/apply-kit-progress.json"
+  applyProgress: "data/apply-kit-progress.json",
+  interviewPractice: Interviews.PRACTICE_PATH
 };
 const KEY_TO_PATH = {
   resumeDb: PATHS.resumeDb,
@@ -2060,7 +3037,8 @@ const KEY_TO_PATH = {
   "hongkong:jobs": PATHS.hongkongJobs,
   "china:jobs": PATHS.chinaJobs,
   diagnosis: PATHS.diagnosis,
-  applyProgress: PATHS.applyProgress
+  applyProgress: PATHS.applyProgress,
+  interviewPractice: PATHS.interviewPractice
 };
 function keyToPath(key) {
   if (KEY_TO_PATH[key]) return KEY_TO_PATH[key];
@@ -2089,8 +3067,10 @@ function ghConfigured() {
 }
 const isJsonPath = (path) => /\.json$/i.test(path);
 function parseFile(path, text) {
+  if (path === PATHS.interviewPractice) return Interviews.parsePractice(text);
   return isJsonPath(path) ? text ? JSON.parse(text) : [] : text || "";
 }
+const mergeFor = (path) => path === PATHS.interviewPractice ? (base, theirs, ours, opts) => Interviews.mergePractice(SafeMerge.merge3, base, theirs, ours, opts) : SafeMerge.merge3;
 async function ghFetchFile(path) {
   return HubSettingsRuntime.track(async () => {
     const { token, repo } = ghCfg();
@@ -2121,22 +3101,30 @@ async function ghRead(path) {
   return HubSettingsRuntime.track(async () => {
     const { token, repo } = ghCfg();
     if (!token || !repo) return null;
+    const practice = path === PATHS.interviewPractice;
+    const connection = jobConnection;
+    const current = () => !practice || connection === jobConnection && ghCfg().repo === repo;
     const f = await ghFetchFile(path);
+    if (!current()) throw new Error("Connection changed");
     const text = f ? f.text : null;
     baseCache[path] = parseFile(path, text);
     if (f) shaCache[path] = f.sha;
     else delete shaCache[path];
-    const left = await UnsavedCopy.left(unsavedKey(path));
+    const key = unsavedKey(path);
+    const left = await UnsavedCopy.left(key);
+    if (!current()) throw new Error("Connection changed");
     if (!left) return text;
+    const merge = mergeFor(path);
     const file = baseCache[path], conflicts = [];
     const from = f && left.sent?.includes(f.sha) ? file : left.base;
-    let now = SafeMerge.merge3(from, file, left.data, { conflicts });
-    if (conflicts.length) now = SafeMerge.merge3(from, file, left.data, { pick: path === PATHS.resumeDb ? "mine" : await SafeMerge.ask(conflicts.map((c) => ({ ...c, path: [path, ...c.path] })), T) });
+    let now = merge(from, file, left.data, { conflicts });
+    if (conflicts.length) now = merge(from, file, left.data, { pick: path === PATHS.resumeDb ? "mine" : await SafeMerge.ask(conflicts.map((c) => ({ ...c, path: [path, ...c.path] })), T) });
+    if (!current()) throw new Error("Connection changed");
     if (SafeMerge.same(now, file)) {
-      UnsavedCopy.drop(unsavedKey(path));
+      UnsavedCopy.drop(key);
       return text;
     }
-    ghWrite(path, now).catch(dispatchSaveErr);
+    ghWrite(path, now, practice ? { interviewConnection: connection } : {}).catch(dispatchSaveErr);
     return isJsonPath(path) ? JSON.stringify(now) : now;
   });
 }
@@ -2186,7 +3174,8 @@ function ghWrite(path, value, opts = {}) {
   }
   const w = { value, opts, revision };
   q.waiting = w;
-  w.done = q.chain.then(() => {
+  w.done = q.chain.then(async () => {
+    if (opts.delay) await new Promise((resolve) => setTimeout(resolve, opts.delay));
     if (q.waiting === w) q.waiting = null;
     return ghWriteNow(path, w.value, w.opts, q, w.revision);
   });
@@ -2196,21 +3185,29 @@ function ghWrite(path, value, opts = {}) {
 }
 async function ghWriteNow(path, value, opts, q, revision) {
   return HubSettingsRuntime.track(async () => {
+    const current = () => !opts.interviewConnection || opts.interviewConnection === jobConnection && ghConfigured();
+    if (!current()) return;
     const attempt = jobSaveStatus.start(path, revision);
     try {
       const { token, repo } = ghCfg();
       if (!token || !repo) throw new Error("GitHub not configured");
       const json = isJsonPath(path);
       const sent = SafeMerge.snapshot(value);
+      const merge = opts.interviewConnection ? mergeFor(path) : void 0;
       let remoteNow = null;
       const r = await SafeMerge.save({
         data: sent,
         sha: shaCache[path] || null,
         base: path in baseCache ? baseCache[path] : null,
         T,
-        put: (d, sha, note) => ghPut(path, note(json ? JSON.stringify(d) : d), sha),
+        merge,
+        put: (d, sha, note) => {
+          if (!current()) throw new Error("Connection changed");
+          return ghPut(path, note(json ? JSON.stringify(d) : d), sha);
+        },
         get: async () => {
           return HubSettingsRuntime.track(async () => {
+            if (!current()) throw new Error("Connection changed");
             const f = await ghFetchFile(path);
             remoteNow = parseFile(path, f && f.text);
             return { json: remoteNow, sha: f ? f.sha : null };
@@ -2218,17 +3215,19 @@ async function ghWriteNow(path, value, opts, q, revision) {
         },
         askFn: opts.derived ? async () => "mine" : (conflicts, t) => SafeMerge.ask(conflicts.map((c) => ({ ...c, path: [path, ...c.path.map((p, i) => typeof p === "object" ? { ...p, label: itemLabel(itemAt(remoteNow, c.path, i) || itemAt(sent, c.path, i)) || p.label } : p)] })), t)
       });
+      if (!current()) return;
       if (r.sha) shaCache[path] = r.sha;
       else delete shaCache[path];
       baseCache[path] = SafeMerge.snapshot(r.data);
       if (r.merged) {
+        const rebase = (next) => merge ? merge(sent, r.data, next, { pick: "mine" }) : SafeMerge.rebase(sent, r.data, next);
         if (q.waiting) {
-          q.waiting.value = SafeMerge.rebase(sent, r.data, q.waiting.value);
+          q.waiting.value = rebase(q.waiting.value);
           jobLatestWrites.set(path, { value: SafeMerge.snapshot(q.waiting.value), opts: q.waiting.opts });
         }
         const h = fileHolders[path];
         if (h) {
-          const next = SafeMerge.rebase(sent, r.data, h.get());
+          const next = rebase(h.get());
           ReactDOM.flushSync(() => h.set(next));
         }
       }
@@ -2238,6 +3237,7 @@ async function ghWriteNow(path, value, opts, q, revision) {
       jobSaveStatus.succeed(attempt, r.wrote ? /* @__PURE__ */ new Date() : null);
       return r;
     } catch (error) {
+      if (!current()) return;
       if (!(path in baseCache) && ghConfigured()) error.readFailure = true;
       jobFailedPaths.add(path);
       jobSaveStatus.fail(attempt, error);
@@ -2532,6 +3532,7 @@ const TABS = [
   { id: "addjob", label: "Add job", zh: "添加职位", icon: "plus", scope: "region" },
   { id: "tracker", label: "Today", zh: "今天", icon: "list", scope: "region" },
   { id: "insights", label: "Numbers", zh: "数字", icon: "flow", scope: "region" },
+  { id: "interviews", label: "Interviews", zh: "面试", icon: "person", scope: "region" },
   { id: "watchdog", label: "Alerts", zh: "提醒", icon: "mail", scope: "region" },
   { id: "profile", label: "My profile", zh: "我的资料", icon: "person", scope: "shared" },
   { id: "diagnosis", label: "Diagnosis", zh: "诊断", icon: "compass", scope: "shared" },
@@ -4249,7 +5250,7 @@ function PdfUploadField({ label, pdfKey }) {
   return /* @__PURE__ */ React.createElement("section", { className: "card file-slot", "aria-labelledby": headId }, /* @__PURE__ */ React.createElement("div", { className: "slot-head" }, /* @__PURE__ */ React.createElement("h3", { id: headId }, label), !dataUrl && /* @__PURE__ */ React.createElement("span", { className: "slot-none" }, T("还没有 PDF", "No PDF yet")), /* @__PURE__ */ React.createElement("div", { className: "slot-acts" }, dataUrl && /* @__PURE__ */ React.createElement(Btn, { className: "btn-sm", onClick: handleDownload }, T("下载 PDF", "Download PDF")), /* @__PURE__ */ React.createElement("input", { ref, type: "file", accept: ".pdf,application/pdf", onChange: handleUpload, className: "hidden" }), /* @__PURE__ */ React.createElement(Btn, { className: "btn-sm", onClick: () => ref.current?.click(), disabled: busy || ghSaving }, busy ? T("读取中…", "Reading…") : T("上传 PDF…", "Upload PDF…")), dataUrl && /* @__PURE__ */ React.createElement("button", { type: "button", className: "btn btn-ghost btn-icon btn-quiet", "aria-label": removeName, "data-tip": removeName, onClick: handleDelete }, /* @__PURE__ */ React.createElement(Icon, { name: "trash" })))), ghSaving && /* @__PURE__ */ React.createElement("p", { className: "status-bar", role: "status" }, T("正在保存到你的仓库…", "Saving to your repo…")), err && /* @__PURE__ */ React.createElement("p", { className: `status-bar ${err.kind}`, role: "alert" }, err.msg), dataUrl ? blobUrl ? /* @__PURE__ */ React.createElement("iframe", { className: "pdf-view", src: blobUrl, title: label, ...isHtml ? { sandbox: "" } : {} }) : /* @__PURE__ */ React.createElement("div", { className: "pdf-view skel-block", "aria-busy": "true" }, /* @__PURE__ */ React.createElement("span", { className: "sr-only" }, T("正在显示 PDF…", "Rendering the PDF…"))) : null);
 }
 const linked = (text) => String(text).split(/(https?:\/\/[^\s<>"'，。）)]+)/).map((part, i) => i % 2 ? /* @__PURE__ */ React.createElement("a", { key: i, href: part, target: "_blank", rel: "noreferrer" }, part) : part);
-function JobDetail({ region, job, resumeDb, formatting, glossary, library, jobs, setJobs, onBack, onOpenProfile, desk, kit }) {
+function JobDetail({ region, job, resumeDb, formatting, glossary, library, jobs, setJobs, onBack, onOpenProfile, desk, kit, iv, go, fromInterviews }) {
   const draftName = `job:${region}:${job.id}`, [was] = useState(() => keptDraft(draftName));
   const [editing, setEditing] = useState(() => Boolean(was?.editing));
   const [typed, setTyped] = useState(() => was?.fields || {});
@@ -4257,7 +5258,7 @@ function JobDetail({ region, job, resumeDb, formatting, glossary, library, jobs,
   latest.current = typed;
   const [saving, setSaving] = useState(false);
   const [notesSaved, setNotesSaved] = useState(false);
-  const [part, setPart] = useState(was ? "notes" : "");
+  const [part, setPart] = useState(fromInterviews ? "interview" : was ? "notes" : "");
   const live = stillTyped(typed, (k) => job[k]), editDirty = Object.keys(live).some((k) => k !== "notes");
   useSettingsDraft(Object.keys(live).length > 0, draftName, { editing: editDirty, fields: live });
   const h1 = useRef(null);
@@ -4354,8 +5355,24 @@ function JobDetail({ region, job, resumeDb, formatting, glossary, library, jobs,
   const hasCall = isSent && !!(job.notes || job.jdText);
   const proofFile = /^(~|\.{0,2}\/|[\w-]+\/)\S*\.\w{2,5}$/.test(proof) ? proof.split("/").pop() : "";
   const hasSent = !!(proof || version || link && !ApplyKits.url(link) || kit || job.applyMethod && !ApplyKits.url(job.applyMethod) || !isSent && (job.hold || Book.need(job)));
-  const tabs = [hasCall && ["call", T("如果来电", "If they call")], hasSent && ["sent", isSent ? T("发出的内容", "What was sent") : T("备好的内容", "What is ready")], ["notes", T("备注与详情", "Notes and details")], ["files", T("文件与提示词", "Files and prompts")]].filter(Boolean);
-  const shown = tabs.some((x) => x[0] === part) ? part : tabs[0][0];
+  const tabs = [
+    ["interview", T("面试", "Interview")],
+    hasCall && ["call", T("如果来电", "If they call")],
+    hasSent && ["sent", isSent ? T("发出的内容", "What was sent") : T("备好的内容", "What is ready")],
+    ["notes", T("备注与详情", "Notes and details")],
+    ["files", T("文件与提示词", "Files and prompts")]
+  ].filter(Boolean);
+  const shown = tabs.some((x) => x[0] === part) ? part : tabs[1][0];
+  const moveTab = (event) => {
+    const key = event.key;
+    if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(key)) return;
+    const index = tabs.findIndex(([id2]) => id2 === shown);
+    const next = key === "Home" ? 0 : key === "End" ? tabs.length - 1 : (index + (key === "ArrowRight" ? 1 : -1) + tabs.length) % tabs.length;
+    event.preventDefault();
+    const id = tabs[next][0];
+    setPart(id);
+    document.getElementById(`jt-${id}`)?.focus();
+  };
   const need = Book.need(job);
   const log = [
     job.dateAdded && [job.dateAdded, T("收藏", "Saved")],
@@ -4367,10 +5384,21 @@ function JobDetail({ region, job, resumeDb, formatting, glossary, library, jobs,
     if (e.key !== "Escape" || e.defaultPrevented || editing || document.querySelector("dialog[open]") || e.target.closest?.('input,textarea,select,[contenteditable="true"]')) return;
     onBack();
   };
-  return /* @__PURE__ */ React.createElement("div", { className: "job-detail-sheet", onKeyDown: escape2 }, /* @__PURE__ */ React.createElement("button", { type: "button", className: "back-link", onClick: onBack }, /* @__PURE__ */ React.createElement("svg", { viewBox: "0 0 24 24", "aria-hidden": "true" }, /* @__PURE__ */ React.createElement("path", { d: "m15 6-6 6 6 6" })), T("全部申请", "All applications")), desk && /* @__PURE__ */ React.createElement(DeskError, { desk }), /* @__PURE__ */ React.createElement("div", { className: "jobpage" }, /* @__PURE__ */ React.createElement("div", { className: "job-main" }, /* @__PURE__ */ React.createElement("header", { className: "jh" }, /* @__PURE__ */ React.createElement("h1", { id: "job-sheet-title", ref: h1, tabIndex: -1 }, form.company || T("（无公司）", "(no company)")), /* @__PURE__ */ React.createElement("p", { className: "jh-role" }, form.role || T("（无职位名）", "(no title)")), /* @__PURE__ */ React.createElement("p", { className: "facts" }, form.location && /* @__PURE__ */ React.createElement("span", null, form.location), form.salaryRange && /* @__PURE__ */ React.createElement("span", null, form.salaryRange), t && /* @__PURE__ */ React.createElement("span", null, T(t.zh, t.en)), cecShown() && teerOf(form.noc) && /* @__PURE__ */ React.createElement("span", null, "TEER ", teerOf(form.noc)), ApplyKits.url(link) && /* @__PURE__ */ React.createElement("a", { href: link, target: "_blank", rel: "noreferrer" }, T("招聘页面", "Posting"), " ", /* @__PURE__ */ React.createElement(Icon, { name: "open", size: 14 }))), /* @__PURE__ */ React.createElement("div", { className: "acts" }, !isSent && /* @__PURE__ */ React.createElement(Btn, { variant: "primary", onClick: () => markStatus("applied") }, T("标记已投递", "Mark sent")), kit && /* @__PURE__ */ React.createElement("a", { className: "btn", href: kitHref(kit) }, T("打开投递材料包", "Open the Apply kit")))), /* @__PURE__ */ React.createElement("div", { className: "jt", role: "tablist" }, tabs.map(([k, l]) => /* @__PURE__ */ React.createElement("button", { type: "button", role: "tab", key: k, id: `jt-${k}`, "data-part": k, "aria-selected": shown === k, "aria-controls": `jp-${k}`, onClick: (e) => {
-    setPart(k);
-    e.currentTarget.scrollIntoView({ block: "nearest", inline: "center" });
-  } }, l))), hasCall && /* @__PURE__ */ React.createElement("div", { role: "tabpanel", id: "jp-call", "aria-labelledby": "jt-call", hidden: shown !== "call" }, job.notes && /* @__PURE__ */ React.createElement("section", { className: "sec" }, /* @__PURE__ */ React.createElement("h2", null, T("我的备注", "My notes")), /* @__PURE__ */ React.createElement("p", { className: "words" }, linked(job.notes))), job.jdText && /* @__PURE__ */ React.createElement("section", { className: "sec" }, /* @__PURE__ */ React.createElement("h2", null, T("招聘启事写了什么", "What the posting says")), /* @__PURE__ */ React.createElement("p", { className: "words" }, job.jdText))), hasSent && /* @__PURE__ */ React.createElement("div", { role: "tabpanel", id: "jp-sent", "aria-labelledby": "jt-sent", hidden: shown !== "sent" }, /* @__PURE__ */ React.createElement("dl", { className: "sentlist" }, !isSent && job.hold && /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("dt", null, T("暂缓原因", "Why it waits")), /* @__PURE__ */ React.createElement("dd", null, String(job.hold))), !isSent && need && /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("dt", null, T("还差什么", "What it needs")), /* @__PURE__ */ React.createElement("dd", null, needName(need))), proof && /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("dt", null, T("回执", "Receipt")), /* @__PURE__ */ React.createElement("dd", { title: proof }, proofFile || proof)), version && /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("dt", null, T("简历版本", "Resume version")), /* @__PURE__ */ React.createElement("dd", null, version)), job.applyMethod && !ApplyKits.url(job.applyMethod) && /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("dt", null, T("投递方式", "Apply method")), /* @__PURE__ */ React.createElement("dd", null, job.applyMethod)), link && !ApplyKits.url(link) && /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("dt", null, T("链接", "Link")), /* @__PURE__ */ React.createElement("dd", null, link)), kit && /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("dt", null, T("投递材料包", "Apply kit")), /* @__PURE__ */ React.createElement("dd", null, /* @__PURE__ */ React.createElement("a", { href: kitHref(kit) }, T("求职信和表格答案", "Cover letter and form answers")))))), /* @__PURE__ */ React.createElement("div", { role: "tabpanel", id: "jp-notes", "aria-labelledby": "jt-notes", hidden: shown !== "notes" }, /* @__PURE__ */ React.createElement("div", { className: "stack" }, /* @__PURE__ */ React.createElement("section", { className: "card", "aria-labelledby": "notes-h" }, /* @__PURE__ */ React.createElement("div", { className: "card-head" }, /* @__PURE__ */ React.createElement("h2", { id: "notes-h" }, T("我的备注", "My notes"))), /* @__PURE__ */ React.createElement(
+  return /* @__PURE__ */ React.createElement("div", { className: "job-detail-sheet", onKeyDown: escape2, "data-interviews": fromInterviews ? "application" : void 0 }, /* @__PURE__ */ React.createElement("button", { type: "button", className: "back-link", onClick: onBack }, /* @__PURE__ */ React.createElement("svg", { viewBox: "0 0 24 24", "aria-hidden": "true" }, /* @__PURE__ */ React.createElement("path", { d: "m15 6-6 6 6 6" })), fromInterviews ? T("面试", "Interviews") : T("全部申请", "All applications")), desk && /* @__PURE__ */ React.createElement(DeskError, { desk }), /* @__PURE__ */ React.createElement("div", { className: "jobpage" }, /* @__PURE__ */ React.createElement("div", { className: "job-main" }, /* @__PURE__ */ React.createElement("header", { className: "jh" }, /* @__PURE__ */ React.createElement("h1", { id: "job-sheet-title", ref: h1, tabIndex: -1 }, form.company || T("（无公司）", "(no company)")), /* @__PURE__ */ React.createElement("p", { className: "jh-role" }, form.role || T("（无职位名）", "(no title)")), /* @__PURE__ */ React.createElement("p", { className: "facts" }, form.location && /* @__PURE__ */ React.createElement("span", null, form.location), form.salaryRange && /* @__PURE__ */ React.createElement("span", null, form.salaryRange), t && /* @__PURE__ */ React.createElement("span", null, T(t.zh, t.en)), cecShown() && teerOf(form.noc) && /* @__PURE__ */ React.createElement("span", null, "TEER ", teerOf(form.noc)), ApplyKits.url(link) && /* @__PURE__ */ React.createElement("a", { href: link, target: "_blank", rel: "noreferrer" }, T("招聘页面", "Posting"), " ", /* @__PURE__ */ React.createElement(Icon, { name: "open", size: 14 }))), /* @__PURE__ */ React.createElement("div", { className: "acts" }, !isSent && /* @__PURE__ */ React.createElement(Btn, { variant: "primary", onClick: () => markStatus("applied") }, T("标记已投递", "Mark sent")), kit && /* @__PURE__ */ React.createElement("a", { className: "btn", href: kitHref(kit) }, T("打开投递材料包", "Open the Apply kit")))), /* @__PURE__ */ React.createElement("div", { className: "jt iv-tabs", role: "tablist", "aria-label": T("申请详情", "Application details"), onKeyDown: moveTab }, tabs.map(([k, l]) => /* @__PURE__ */ React.createElement(
+    "button",
+    {
+      type: "button",
+      role: "tab",
+      key: k,
+      id: `jt-${k}`,
+      "data-part": k,
+      "aria-selected": shown === k,
+      tabIndex: shown === k ? 0 : -1,
+      "aria-controls": `jp-${k}`,
+      onClick: () => setPart(k)
+    },
+    l
+  ))), /* @__PURE__ */ React.createElement("div", { role: "tabpanel", id: "jp-interview", "aria-labelledby": "jt-interview", hidden: shown !== "interview" }, shown === "interview" && /* @__PURE__ */ React.createElement(InterviewPanel, { job, iv, go })), hasCall && /* @__PURE__ */ React.createElement("div", { role: "tabpanel", id: "jp-call", "aria-labelledby": "jt-call", hidden: shown !== "call" }, job.notes && /* @__PURE__ */ React.createElement("section", { className: "sec" }, /* @__PURE__ */ React.createElement("h2", null, T("我的备注", "My notes")), /* @__PURE__ */ React.createElement("p", { className: "words" }, linked(job.notes))), job.jdText && /* @__PURE__ */ React.createElement("section", { className: "sec" }, /* @__PURE__ */ React.createElement("h2", null, T("招聘启事写了什么", "What the posting says")), /* @__PURE__ */ React.createElement("p", { className: "words" }, job.jdText))), hasSent && /* @__PURE__ */ React.createElement("div", { role: "tabpanel", id: "jp-sent", "aria-labelledby": "jt-sent", hidden: shown !== "sent" }, /* @__PURE__ */ React.createElement("dl", { className: "sentlist" }, !isSent && job.hold && /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("dt", null, T("暂缓原因", "Why it waits")), /* @__PURE__ */ React.createElement("dd", null, String(job.hold))), !isSent && need && /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("dt", null, T("还差什么", "What it needs")), /* @__PURE__ */ React.createElement("dd", null, needName(need))), proof && /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("dt", null, T("回执", "Receipt")), /* @__PURE__ */ React.createElement("dd", { title: proof }, proofFile || proof)), version && /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("dt", null, T("简历版本", "Resume version")), /* @__PURE__ */ React.createElement("dd", null, version)), job.applyMethod && !ApplyKits.url(job.applyMethod) && /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("dt", null, T("投递方式", "Apply method")), /* @__PURE__ */ React.createElement("dd", null, job.applyMethod)), link && !ApplyKits.url(link) && /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("dt", null, T("链接", "Link")), /* @__PURE__ */ React.createElement("dd", null, link)), kit && /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("dt", null, T("投递材料包", "Apply kit")), /* @__PURE__ */ React.createElement("dd", null, /* @__PURE__ */ React.createElement("a", { href: kitHref(kit) }, T("求职信和表格答案", "Cover letter and form answers")))))), /* @__PURE__ */ React.createElement("div", { role: "tabpanel", id: "jp-notes", "aria-labelledby": "jt-notes", hidden: shown !== "notes" }, /* @__PURE__ */ React.createElement("div", { className: "stack" }, /* @__PURE__ */ React.createElement("section", { className: "card", "aria-labelledby": "notes-h" }, /* @__PURE__ */ React.createElement("div", { className: "card-head" }, /* @__PURE__ */ React.createElement("h2", { id: "notes-h" }, T("我的备注", "My notes"))), /* @__PURE__ */ React.createElement(
     "textarea",
     {
       id: "det-notes",
@@ -4921,7 +5949,7 @@ function DiagnosisTab({ diagnosis, setDiagnosis }) {
     /* @__PURE__ */ React.createElement(DiagList, { items: d.decisions, ...listOps("decisions"), label: T("新的一条决策", "A new decision"), placeholder: T("例：若 X 月前拿不到 Y，则转 Z", "e.g. If no Y by month X, switch to Z") })
   )));
 }
-function RegionApp({ region, tab, go, openJobId, setOpenJobId, trackerStatus, forYou, onCount, openSettings, sharedErr, sharedLoading, onRetryShared, desk, resumeDb, sections, updateSections, formatting, setFormatting, glossary, setGlossary, library, setLibrary, diagnosis, setDiagnosis }) {
+function RegionApp({ region, tab, go, openJobId, setOpenJobId, trackerStatus, forYou, onCount, openSettings, sharedErr, sharedLoading, onRetryShared, desk, resumeDb, sections, updateSections, formatting, setFormatting, glossary, setGlossary, library, setLibrary, diagnosis, setDiagnosis, iv, interviewPage }) {
   const regionMeta = REGIONS.find((r) => r.id === region);
   const regionLabel = rName(regionMeta);
   const [jobs, setJobs] = useState([]);
@@ -4985,14 +6013,42 @@ function RegionApp({ region, tab, go, openJobId, setOpenJobId, trackerStatus, fo
   if (!today && tabMeta.scope === "shared" && sharedLoading) return /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement(PageHead, { eyebrow, title: T(tabMeta.zh, tabMeta.label) }), /* @__PURE__ */ React.createElement("div", { className: "card loading", "aria-busy": "true" }, /* @__PURE__ */ React.createElement("span", { className: "sr-only" }, T("正在读取你的资料…", "Loading your profile…")), /* @__PURE__ */ React.createElement("span", { className: "skel", style: { width: "40%" } }), /* @__PURE__ */ React.createElement("span", { className: "skel", style: { width: "85%" } }), /* @__PURE__ */ React.createElement("span", { className: "skel", style: { width: "70%" } })));
   if (!today && tabMeta.scope === "shared" && sharedErr) return /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement(PageHead, { eyebrow, title: T(tabMeta.zh, tabMeta.label) }), /* @__PURE__ */ React.createElement(ErrorCard, { title: T("没能从 GitHub 读到你的资料", "Couldn’t read your profile from GitHub"), error: sharedErr, onRetry: onRetryShared, openSettings }));
   const openJob = today ? jobs.find((j) => j.id === openJobId) : null;
+  const renderJob = (job, fromInterviews = false) => /* @__PURE__ */ React.createElement(
+    JobDetail,
+    {
+      key: job.id,
+      kit: desk.kits.find((k) => k.jobRef?.region === region && String(k.jobRef.id) === String(job.id)),
+      desk,
+      region,
+      job,
+      resumeDb,
+      formatting,
+      glossary,
+      library,
+      jobs,
+      setJobs,
+      iv,
+      go,
+      fromInterviews,
+      onBack: fromInterviews ? () => go("interviews") : () => {
+        setFocusJob(job.id);
+        setOpenJobId(null);
+      },
+      onOpenProfile: () => go("profile")
+    }
+  );
+  if (tab === "interviews") {
+    if (desk.loading && ["application", "practise"].includes(interviewPage.page) && !jobs.some((job) => String(job.id) === interviewPage.id)) return /* @__PURE__ */ React.createElement(DeskSkeleton, null);
+    const applications = bookRows(jobs, region, desk);
+    const kit = desk.kits.find((k) => Ledger.countryOf(k) === region && `kit-${k.id}` === interviewPage.id);
+    const standalone = kit && { kit, kitOnly: true, job: { id: `kit-${kit.id}`, company: kit.company, role: kit.role, location: kit.location } };
+    return /* @__PURE__ */ React.createElement(InterviewsView, { route: interviewPage, iv, applications, standalone, go, renderJob: (job) => renderJob(job, true) });
+  }
   return /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement(SubNav, { tab, go }), tab === "addjob" && /* @__PURE__ */ React.createElement(AddJobTab, { resumeDb, formatting, glossary, library, jobs, setJobs, region, onSaved: (id) => {
     setFocusJob(id);
     go("tracker");
     window.dispatchEvent(new CustomEvent("jobapp:toast", { detail: T("已加入收藏", "Added to Saved") }));
-  }, onOpenProfile: () => go("profile") }), today && !openJob && /* @__PURE__ */ React.createElement(TodayTab, { region, jobs, setJobs, desk, go, resumeDb, formatting, initialStatus: trackerStatus, forYou, openSettings, onOpen: (id) => setOpenJobId(id), focusJobId: focusJob, onFocused: () => setFocusJob(null) }), openJob && /* @__PURE__ */ React.createElement(JobDetail, { key: openJob.id, kit: desk.kits.find((k) => k.jobRef?.region === region && String(k.jobRef.id) === String(openJob.id)), desk, region, job: openJob, resumeDb, formatting, glossary, library, jobs, setJobs, onBack: () => {
-    setFocusJob(openJob.id);
-    setOpenJobId(null);
-  }, onOpenProfile: () => go("profile") }), tab === "profile" && /* @__PURE__ */ React.createElement(ProfileTab, { sections, updateSections, formatting, setFormatting, glossary, setGlossary, region, resumeDb }), tab === "diagnosis" && /* @__PURE__ */ React.createElement(DiagnosisTab, { diagnosis, setDiagnosis }), tab === "library" && /* @__PURE__ */ React.createElement(LibraryTab, { library, setLibrary, updateSections }), tab === "insights" && /* @__PURE__ */ React.createElement(InsightsTab, { desk, jobs, regionName: regionLabel, onWorking: () => go("tracker", { status: jobs.some((j) => j.status === "working") ? "working" : null }), onAdd: () => go("addjob") }), tab === "watchdog" && /* @__PURE__ */ React.createElement(WatchdogTab, { region, jobs, setJobs, resumeDb, onOpenKey: (opener) => openSettings(opener, "#set-key"), openSettings }));
+  }, onOpenProfile: () => go("profile") }), today && !openJob && /* @__PURE__ */ React.createElement(TodayTab, { region, jobs, setJobs, desk, go, resumeDb, formatting, initialStatus: trackerStatus, forYou, openSettings, onOpen: (id) => setOpenJobId(id), focusJobId: focusJob, onFocused: () => setFocusJob(null) }), openJob && renderJob(openJob), tab === "profile" && /* @__PURE__ */ React.createElement(ProfileTab, { sections, updateSections, formatting, setFormatting, glossary, setGlossary, region, resumeDb }), tab === "diagnosis" && /* @__PURE__ */ React.createElement(DiagnosisTab, { diagnosis, setDiagnosis }), tab === "library" && /* @__PURE__ */ React.createElement(LibraryTab, { library, setLibrary, updateSections }), tab === "insights" && /* @__PURE__ */ React.createElement(InsightsTab, { desk, jobs, regionName: regionLabel, onWorking: () => go("tracker", { status: jobs.some((j) => j.status === "working") ? "working" : null }), onAdd: () => go("addjob") }), tab === "watchdog" && /* @__PURE__ */ React.createElement(WatchdogTab, { region, jobs, setJobs, resumeDb, onOpenKey: (opener) => openSettings(opener, "#set-key"), openSettings }));
 }
 let ghostDraft = "";
 const GHOST_VERDICT = {
@@ -5117,6 +6173,8 @@ function App() {
   const [sharedErr, setSharedErr] = useState(null);
   const [sharedTry, setSharedTry] = useState(0);
   const [connGen, setConnGen] = useState(0);
+  const repo = ghCfg().repo;
+  const iv = useInterviews(connGen, repo);
   const [sharedLoading, setSharedLoading] = useState(false);
   const desk = useApplyDesk(connGen + sharedTry);
   const [regionCounts, setRegionCounts] = useState(() => DEMO ? Object.fromEntries(REGIONS.map((r) => [r.id, sentCount(sampleJobs(r.id), r.id, desk)])) : {});
@@ -5295,11 +6353,17 @@ function App() {
   };
   const openSettings = (opener, focus) => window.SuiteSettings?.open(focus === "#set-key" ? "ai" : focus === "appearance" ? "app" : focus ? "connection" : "app");
   const go = (t, opts = {}) => {
-    if (t !== tab || location.hash) {
+    const hash = opts.hash || "";
+    if (t !== tab || location.hash !== hash) {
+      const address = t === "interviews" ? interviewHref(hash, opts.region) : tabHref(t) + hash;
       try {
-        history.pushState(null, "", tabHref(t));
+        history.pushState(null, "", address);
       } catch (e) {
       }
+    }
+    if (opts.region && opts.region !== region) {
+      setRegionState(opts.region);
+      setJobCount(null);
     }
     setTab(t);
     setOpenJobId(opts.openJobId || null);
@@ -5309,6 +6373,11 @@ function App() {
     setRegionState(r);
     setOpenJobId(null);
     setJobCount(null);
+    if (tab === "interviews") {
+      const hash = interviewRoute(route.hash).page === "employer" ? route.hash : "";
+      history.replaceState(null, "", interviewHref(hash, r));
+      setTab(tab);
+    }
   };
   useEffect(() => {
     if (new URLSearchParams(location.search).get("connect") !== "1") return;
@@ -5320,17 +6389,16 @@ function App() {
     show();
     return () => cancelAnimationFrame(frame);
   }, []);
-  const repo = ghCfg().repo;
   const pill = ghOk ? { short: T("你的仓库", "Your repo"), long: ` · ${repo}`, warn: false } : DEMO ? { short: T("演示", "Demo"), long: T(" · 示例数据，不会保存", " · sample data, nothing is saved"), warn: true } : { short: T("未保存", "Not saved"), long: T(" · 没有连接仓库", " · no repo connected"), warn: true };
   const skip = (e) => {
     e.preventDefault();
     const h = document.querySelector("#main h1");
     if (h) h.focus();
   };
-  const PLACES = [["now", T("今天", "Today"), ["now", "tracker"]], ["addjob", T("找职位", "Find jobs"), ["addjob", "watchdog", "ghost"]], ["apply", T("材料", "Papers"), ["apply", "library", "profile", "diagnosis"]], ["insights", T("数字", "Numbers"), ["insights"]]];
+  const PLACES = [["now", T("今天", "Today"), ["now", "tracker"]], ["addjob", T("找职位", "Find jobs"), ["addjob", "watchdog", "ghost"]], ["apply", T("材料", "Papers"), ["apply", "library", "profile", "diagnosis"]], ["interviews", T("面试", "Interviews"), ["interviews"]], ["insights", T("数字", "Numbers"), ["insights"]]];
   const navLink = ([id, label, holds]) => {
     const to = id === "now" ? "tracker" : id;
-    return /* @__PURE__ */ React.createElement("a", { key: id, "data-place": id, href: tabHref(to), "aria-current": holds.includes(tab) ? "page" : void 0, onClick: (e) => {
+    return /* @__PURE__ */ React.createElement("a", { key: id, "data-place": id, href: to === "interviews" ? interviewHref() : tabHref(to), "aria-current": holds.includes(tab) ? "page" : void 0, onClick: (e) => {
       e.preventDefault();
       go(to);
     } }, label);
@@ -5358,6 +6426,8 @@ function App() {
       openJobId,
       setOpenJobId,
       trackerStatus,
+      iv,
+      interviewPage: interviewRoute(route.hash),
       forYou: route.hash === "#foryou",
       onCount: setJobCount,
       openSettings,

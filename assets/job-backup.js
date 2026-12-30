@@ -12,11 +12,12 @@ window.createJobBackup=async adapter=>{
    if(p==='data/diagnosis.json'){if(!object(value)&&!(Array.isArray(value)&&value.length===0))throw new C.SettingsError('invalid');return;}
    if(p===ApplyKits.path){ApplyKits.validate(value);return;}
    if(p===PATHS.applyProgress){ApplyKits.validateProgress(value);return;}
+   if(p===PATHS.interviewPractice){Interviews.parsePractice(JSON.stringify(value));return;}
    if(!Array.isArray(value)||value.some(v=>!object(v)))throw new C.SettingsError('invalid');
   },
   complete(entries,absent=[]){
    const paths=new Set(entries.map(f=>f.path));
-   for(const root of files)if(!paths.has(root)&&!absent.includes(root))throw new C.SettingsError('invalid');
+   for(const root of files)if(root!==PATHS.interviewPractice&&!paths.has(root)&&!absent.includes(root))throw new C.SettingsError('invalid');
    if(entries.some(f=>!allowed(f.path)))throw new C.SettingsError('invalid');
    function dependencies(value){
     if(typeof value==='string'&&/^data\/(?:files|apply-kits)\/.+\.(pdf|html)$/.test(value)){if(!allowed(value)||!paths.has(value))throw new C.SettingsError('invalid');}
