@@ -25,7 +25,7 @@ try{
   assert.ok(await p.eval("document.querySelector('.records').getBoundingClientRect().top>=document.querySelector('.sheet').getBoundingClientRect().bottom"));
   assert.ok(await p.eval('document.documentElement.scrollWidth<=innerWidth'));
   await p.click('[data-handoff-open]');await p.until("document.querySelector('.kit-page')");
-  assert.equal(await p.eval("document.activeElement.closest('[data-step]').dataset.step"),'robot-submit');
+  assert.equal(await p.eval("document.activeElement.closest('[data-step]').dataset.step"),'cover-letter');
   await p.size(390,844);assert.ok(await p.eval("document.querySelector('.current-step .btn').getBoundingClientRect().bottom<innerHeight"));
   assert.ok(await p.eval('document.documentElement.scrollWidth<=innerWidth'));
  });
