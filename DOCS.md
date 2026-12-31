@@ -19,6 +19,20 @@ Failures show a plain reason and Retry, while keeping the last successful time. 
 one saved file cannot conceal another pending or failed save. Offline text distinguishes matching PDF recovery
 bytes kept in this browser from edits held only in the current page. Form drafts still need their Save action.
 
+## Resume files
+
+Papers > Resumes shows the resume each employer holds. The app only reads these files; a script or a person writes them into the private data repository. Without `index.json` the page shows the library of uploaded resumes. The library stays reachable under *Uploaded* while it has entries.
+
+- `data/resumes/index.json`: `version` (1) and `items`, one for each version: `k` (the key in the file names), `emp`, `title`, `url` (the posting), `sent` (local date and time, or null), `got` (a receipt exists), `kind`, `lead` (the first thing on the page), `branch`, `rev` (changes when the version's files change), and optionally `head` (a short employer name for the search), `does`, `qa` (pairs of question and answer) and `ask`.
+- `data/resumes/<key>.json`: `rows` are the printed lines (`t` text, `d` date, `kind` one of `sec`, `head`, `sub`, `line`, `skill`, `th` the thing it belongs to, `f` the source line, `b` its box in thousandths of the page), `geo` the boxes of all printed lines, `letter`, `ls` (`sent`, `not sent`, `unsure`, `later rewrite`, `draft` or `none`) and `ans` (form questions and answers).
+- `data/resumes/pages/<key>.webp`: the page as a picture.
+- `data/resumes/facts.json`: `things` by id (`name`, `full`, `when`, `say`, `never`, `now`, optional `neverIf`; `basic` ones have no page of their own), `changed` (a pattern in a printed line or job title, what to say now, the thing) and `letter` (a pattern in a letter, the words to use now).
+- `data/resumes/words.json`: every different line once (`lines`), and for each version where its lines stand (`pages`). Read only for *Facts*.
+
+An application finds its version by the posting link, then by employer and title. Status, place and pay come from the application. Files that were read are kept in the browser's Cache Storage; when GitHub cannot be reached the page shows that copy and says when it was loaded. The app's backup includes these files. A restore writes back only the ones that are missing, so it never replaces a newer version.
+
+The demo at `?demo=1&tab=library` uses an invented person and invented employers.
+
 ## Interview files
 
 Connect your private GitHub data repository in Settings. Add `data/interview-bank.json` to that repository to use Interviews. The app reads the bank when Interviews, an application’s Interview tab, or practice opens, and keeps it in memory for the visit.

@@ -2600,7 +2600,7 @@ function PdfUploadField({ label, pdfKey }) {
 // the addresses in a note open; everything else stays the text it is
 const linked = text => String(text).split(/(https?:\/\/[^\s<>"'，。）)]+)/).map((part, i) => i % 2 ? <a key={i} href={part} target="_blank" rel="noreferrer">{part}</a> : part);
 
-function JobDetail({ region, job, resumeDb, formatting, glossary, library, jobs, setJobs, onBack, onOpenProfile, desk, kit, iv, go, fromInterviews }) {
+function JobDetail({ region, job, resumeDb, formatting, glossary, library, jobs, setJobs, onBack, onOpenProfile, desk, kit, iv, go, fromInterviews, fromResumes, rz, held }) {
   const draftName=`job:${region}:${job.id}`,[was]=useState(()=>keptDraft(draftName));
   const [editing, setEditing] = useState(()=>Boolean(was?.editing));
   const [typed, setTyped]     = useState(()=>was?.fields||{});   // per field {base, mine}
@@ -2669,13 +2669,13 @@ function JobDetail({ region, job, resumeDb, formatting, glossary, library, jobs,
   const state = Ledger.state(kit, record, job), group = Book.group(job, state), isSent = group === 'sent';
   const stamp = record.appliedAt || job.appliedAt || '';
   const link = jobLink(job), proof = typeof job.proof === 'string' ? job.proof.trim() : '', version = typeof job.resumeVersion === 'string' ? job.resumeVersion.trim() : '';
-  const hasCall = isSent && !!(job.notes || job.jdText);
+  const saysMore = isSent && !!(job.notes || job.jdText);
   const proofFile = /^(~|\.{0,2}\/|[\w-]+\/)\S*\.\w{2,5}$/.test(proof) ? proof.split('/').pop() : '';   // a path on this computer says nothing here: its file name does
   const hasSent = !!(proof || version || link && !ApplyKits.url(link) || kit || job.applyMethod && !ApplyKits.url(job.applyMethod) || !isSent && (job.hold || Book.need(job)));
-  const tabs = [['interview', T('面试','Interview')], hasCall && ['call', T('如果来电','If they call')],
-    hasSent && ['sent', isSent ? T('发出的内容','What was sent') : T('备好的内容','What is ready')],
+  const holdTab = (held || saysMore || hasSent) && ['hold', isSent ? T('他们手里的','What they hold') : T('备好的内容','What is ready')], prepTab = ['interview', T('面试','Interview')];
+  const tabs = [...(held ? [holdTab, prepTab] : [prepTab, holdTab]),
     ['notes', T('备注与详情','Notes and details')], ['files', T('文件与提示词','Files and prompts')]].filter(Boolean);
-  const shown = tabs.some(x => x[0] === part) ? part : tabs[1][0];
+  const shown = tabs.some(x => x[0] === part) ? part : tabs[held ? 0 : 1][0];
   const moveTab = event => {
     const key = event.key;
     if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(key)) return;
@@ -2699,41 +2699,51 @@ function JobDetail({ region, job, resumeDb, formatting, glossary, library, jobs,
     onBack();
   };
 
+  const posting = ApplyKits.url(link) && <a href={link} target="_blank" rel="noreferrer">{T('招聘页面','Posting')} <Icon name="open" size={14}/></a>;
+  const acts = <>{!isSent && <Btn variant="primary" onClick={() => markStatus('applied')}>{T('标记已投递','Mark sent')}</Btn>}
+    {kit && <a className="btn" href={kitHref(kit)}>{T('打开投递材料包','Open the Apply kit')}</a>}</>;
+  const stampAt = stamp ? `${shortDay(stamp)} ${Book.timeOf(stamp)}` : T('没有记录日期','No date recorded');
+  const stampBox = <SentStamp sent={isSent} got={!!proof} when={stampAt}/>;
+  const oldWords = saysMore && <>
+    {job.notes && <section className="sec"><h2>{T('我的备注','My notes')}</h2><p className="words">{linked(job.notes)}</p></section>}
+    {job.jdText && <section className="sec"><h2>{T('招聘启事写了什么','What the posting says')}</h2><p className="words">{job.jdText}</p></section>}</>;
+  const records = hasSent && <dl className="sentlist">
+    {!isSent && job.hold && <div><dt>{T('暂缓原因','Why it waits')}</dt><dd>{String(job.hold)}</dd></div>}
+    {!isSent && need && <div><dt>{T('还差什么','What it needs')}</dt><dd>{needName(need)}</dd></div>}
+    {proof && <div><dt>{T('回执','Receipt')}</dt><dd title={proof}>{proofFile || proof}</dd></div>}
+    {version && <div><dt>{T('简历版本','Resume version')}</dt><dd>{version}</dd></div>}
+    {job.applyMethod && !ApplyKits.url(job.applyMethod) && <div><dt>{T('投递方式','Apply method')}</dt><dd>{job.applyMethod}</dd></div>}
+    {link && !ApplyKits.url(link) && <div><dt>{T('链接','Link')}</dt><dd>{link}</dd></div>}
+    {kit && <div><dt>{T('投递材料包','Apply kit')}</dt><dd><a href={kitHref(kit)}>{T('求职信和表格答案','Cover letter and form answers')}</a></dd></div>}
+  </dl>;
+  const history = !!log.length && <ul className="log">{log.map(([at, what], i) => <li key={i}><span>{shortDay(at)} {Book.timeOf(at)}</span>{what}</li>)}</ul>;
+  const statusName = isSent ? whereName(Book.where(state, record.outcome)) : statusLabel(form.status);
+  const pay = String(form.salaryRange || '').replace(/(\d,\d{3})\.\d\d\b/g, '$1');
+  const tabList = <div className="jt iv-tabs" role="tablist" aria-label={T('申请详情', 'Application details')} onKeyDown={moveTab}>{tabs.map(([k, l]) =>
+    <button type="button" role="tab" key={k} id={`jt-${k}`} data-part={k} aria-selected={shown === k} tabIndex={shown === k ? 0 : -1}
+      aria-controls={`jp-${k}`} onClick={() => setPart(k)}>{l}</button>)}</div>;
+
   return (
     <div className="job-detail-sheet" onKeyDown={escape} data-interviews={fromInterviews ? 'application' : undefined}>
-      <button type="button" className="back-link" onClick={onBack}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg>{fromInterviews ? T('面试', 'Interviews') : T('全部申请','All applications')}</button>
+      <button type="button" className="back-link" onClick={onBack}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg>{fromInterviews ? T('面试', 'Interviews') : fromResumes ? T('简历库','Resumes') : T('全部申请','All applications')}</button>
       {desk&&<DeskError desk={desk}/>}
-      <div className="jobpage">
+      {held && <div className="rz"><VersionHead item={held} name={form.company || held.emp} role={form.role || held.title} headRef={h1} does={held.does} stamp={stampBox}
+        sent={sentWords(isSent, !!proof, stamp ? shortDay(stamp) : '', Book.timeOf(stamp))} facts={<>{form.location && <span>{form.location}</span>}{pay && <span>{pay}</span>}{posting}</>}
+        acts={<>{acts}<HeaderMenu className="state-menu" label={statusName}>{STATUSES.map(st => <button type="button" role="menuitem" key={st.id} data-status-set={st.id} aria-current={form.status === st.id ? 'true' : undefined} onClick={() => { if (form.status !== st.id) markStatus(st.id); }}>{stName(st)}</button>)}</HeaderMenu></>}/></div>}
+      <div className={held ? 'heldpage' : 'jobpage'}>
         <div className="job-main">
-          <header className="jh">
+          {!held && <header className="jh">
             <h1 id="job-sheet-title" ref={h1} tabIndex={-1}>{form.company || T('（无公司）','(no company)')}</h1>
             <p className="jh-role">{form.role || T('（无职位名）','(no title)')}</p>
-            <p className="facts">{form.location && <span>{form.location}</span>}{form.salaryRange && <span>{form.salaryRange}</span>}{t && <span>{T(t.zh, t.en)}</span>}{cecShown() && teerOf(form.noc) && <span>TEER {teerOf(form.noc)}</span>}{ApplyKits.url(link) && <a href={link} target="_blank" rel="noreferrer">{T('招聘页面','Posting')} <Icon name="open" size={14}/></a>}</p>
-            <div className="acts">
-              {!isSent && <Btn variant="primary" onClick={() => markStatus('applied')}>{T('标记已投递','Mark sent')}</Btn>}
-              {kit && <a className="btn" href={kitHref(kit)}>{T('打开投递材料包','Open the Apply kit')}</a>}
-            </div>
-          </header>
-          <div className="jt iv-tabs" role="tablist" aria-label={T('申请详情', 'Application details')} onKeyDown={moveTab}>{tabs.map(([k, l]) =>
-            <button type="button" role="tab" key={k} id={`jt-${k}`} data-part={k} aria-selected={shown === k} tabIndex={shown === k ? 0 : -1}
-              aria-controls={`jp-${k}`} onClick={() => setPart(k)}>{l}</button>)}</div>
+            <p className="facts">{form.location && <span>{form.location}</span>}{form.salaryRange && <span>{form.salaryRange}</span>}{t && <span>{T(t.zh, t.en)}</span>}{cecShown() && teerOf(form.noc) && <span>TEER {teerOf(form.noc)}</span>}{posting}</p>
+            <div className="acts">{acts}</div>
+          </header>}
+          {tabList}
           <div role="tabpanel" id="jp-interview" aria-labelledby="jt-interview" hidden={shown !== 'interview'}>
             {shown === 'interview' && <InterviewPanel job={job} iv={iv} go={go}/>}
           </div>
-          {hasCall && <div role="tabpanel" id="jp-call" aria-labelledby="jt-call" hidden={shown !== 'call'}>
-            {job.notes && <section className="sec"><h2>{T('我的备注','My notes')}</h2><p className="words">{linked(job.notes)}</p></section>}
-            {job.jdText && <section className="sec"><h2>{T('招聘启事写了什么','What the posting says')}</h2><p className="words">{job.jdText}</p></section>}
-          </div>}
-          {hasSent && <div role="tabpanel" id="jp-sent" aria-labelledby="jt-sent" hidden={shown !== 'sent'}>
-            <dl className="sentlist">
-              {!isSent && job.hold && <div><dt>{T('暂缓原因','Why it waits')}</dt><dd>{String(job.hold)}</dd></div>}
-              {!isSent && need && <div><dt>{T('还差什么','What it needs')}</dt><dd>{needName(need)}</dd></div>}
-              {proof && <div><dt>{T('回执','Receipt')}</dt><dd title={proof}>{proofFile || proof}</dd></div>}
-              {version && <div><dt>{T('简历版本','Resume version')}</dt><dd>{version}</dd></div>}
-              {job.applyMethod && !ApplyKits.url(job.applyMethod) && <div><dt>{T('投递方式','Apply method')}</dt><dd>{job.applyMethod}</dd></div>}
-              {link && !ApplyKits.url(link) && <div><dt>{T('链接','Link')}</dt><dd>{link}</dd></div>}
-              {kit && <div><dt>{T('投递材料包','Apply kit')}</dt><dd><a href={kitHref(kit)}>{T('求职信和表格答案','Cover letter and form answers')}</a></dd></div>}
-            </dl>
+          {holdTab && <div role="tabpanel" id="jp-hold" aria-labelledby="jt-hold" hidden={shown !== 'hold'}>
+            {held ? shown === 'hold' && <HeldBody item={held} rz={rz} go={go}>{oldWords && <div className="gap">{oldWords}</div>}</HeldBody> : <>{oldWords}{records}</>}
           </div>}
           <div role="tabpanel" id="jp-notes" aria-labelledby="jt-notes" hidden={shown !== 'notes'}>
             <div className="stack">
@@ -2747,6 +2757,7 @@ function JobDetail({ region, job, resumeDb, formatting, glossary, library, jobs,
                 <section className="sheet-facts" aria-labelledby="det-h">
                   <div className="card-head"><h2 id="det-h">{T('详情','Details')}</h2><Btn onClick={() => setEditing(true)}>{T('编辑详情','Edit details')}</Btn></div>
                   <dl className="kv4">{kv.filter(([, val]) => val && val !== dash && val !== `${dash} · ${dash}`).map(([k, val]) => <div key={k}><dt>{k}</dt><dd>{val}</dd></div>)}</dl>
+                  {held && t && <p>{T(t.zh, t.en)}</p>}
                 </section>
               ) : (
                 <section className="card" aria-labelledby="edit-h">
@@ -2767,6 +2778,7 @@ function JobDetail({ region, job, resumeDb, formatting, glossary, library, jobs,
                   <pre className="sunken">{form.jdText}</pre>
                 </details>
               )}
+              {held && (records || history) && <section aria-labelledby="rec-h"><div className="card-head"><h2 id="rec-h">{T('经过','What happened')}</h2></div>{history}{records}</section>}
               <div className="sheet-foot"><Btn className="btn-quiet" onClick={deleteJob}>{T('删除这条投递','Delete application')}</Btn></div>
             </div>
           </div>
@@ -2784,13 +2796,13 @@ function JobDetail({ region, job, resumeDb, formatting, glossary, library, jobs,
             </div>
           </div>
         </div>
-        <aside className="job-side">
-          <div className={`stamp${isSent ? '' : ' off'}`}><big>{!isSent ? T('未投出','Not sent') : proof ? T('已送达','Received') : T('已投出','Sent')}</big>{isSent && (stamp ? `${shortDay(stamp)} ${Book.timeOf(stamp)}` : T('没有记录日期','No date recorded'))}</div>
+        {!held && <aside className="job-side">
+          {stampBox}
           {proof && !proofFile && <p className="proof-words">{proof}</p>}
           <h2>{T('进展','Where it stands')}</h2>
           <div className="where" role="radiogroup" aria-label={T('状态','Status')}>{STATUSES.map(st => <button type="button" role="radio" key={st.id} data-status-set={st.id} aria-checked={form.status === st.id} onClick={() => { if (form.status === st.id) return; markStatus(st.id); }}>{stName(st)}</button>)}</div>
-          {!!log.length && <><h2>{T('经过','What happened')}</h2><ul className="log">{log.map(([at, what], i) => <li key={i}><span>{shortDay(at)} {Book.timeOf(at)}</span>{what}</li>)}</ul></>}
-        </aside>
+          {history && <><h2>{T('经过','What happened')}</h2>{history}</>}
+        </aside>}
       </div>
     </div>
   );
@@ -3536,7 +3548,7 @@ function DiagnosisTab({ diagnosis, setDiagnosis }) {
 // REGION APP
 // ════════════════════════════════════════════════════════════════
 
-function RegionApp({ region, tab, go, openJobId, setOpenJobId, trackerStatus, forYou, onCount, openSettings, sharedErr, sharedLoading, onRetryShared, desk, resumeDb, sections, updateSections, formatting, setFormatting, glossary, setGlossary, library, setLibrary, diagnosis, setDiagnosis, iv, interviewPage }) {
+function RegionApp({ region, tab, go, openJobId, setOpenJobId, trackerStatus, forYou, onCount, openSettings, sharedErr, sharedLoading, onRetryShared, desk, resumeDb, sections, updateSections, formatting, setFormatting, glossary, setGlossary, library, setLibrary, diagnosis, setDiagnosis, iv, interviewPage, rz, hash }) {
   const regionMeta = REGIONS.find(r=>r.id===region);
   const regionLabel = rName(regionMeta);
   const [jobs, setJobs] = useState([]);
@@ -3554,7 +3566,7 @@ function RegionApp({ region, tab, go, openJobId, setOpenJobId, trackerStatus, fo
       try {
         const j = (DEMO && !ghConfigured()) ? sampleJobs(region) : await loadJsonStrict(`${region}:jobs`);
         if (!cancelled) { setJobs(Array.isArray(j) ? j : []); setLoading(false); FirstRead.ready(region); }
-      } catch (e) { if (!cancelled) { setLoadErr(e); setLoading(false);jobRegionError=e; FirstRead.fail(()=>new Promise(resolve=>{retryReadDone.current=resolve;setAttempt(a=>a+1);}),T,true,region,e); } }finally{jobRegionLoading=false;retryReadDone.current?.();retryReadDone.current=null;}
+      } catch (e) { if (!cancelled) { setLoadErr(e); setLoading(false);jobRegionError=e; if (!await resumesKept()) FirstRead.fail(()=>new Promise(resolve=>{retryReadDone.current=resolve;setAttempt(a=>a+1);}),T,true,region,e); } }finally{jobRegionLoading=false;retryReadDone.current?.();retryReadDone.current=null;}
     });})();
     return () => { cancelled=true; };
   }, [region, attempt]);
@@ -3563,6 +3575,9 @@ function RegionApp({ region, tab, go, openJobId, setOpenJobId, trackerStatus, fo
   const jobsNow = useRef(jobs); jobsNow.current = jobs;
   useEffect(() => holdFile(`${region}:jobs`, () => jobsNow.current, setJobs), [region]);
 
+  // read together with the applications: a job opens at once with its resume, and the copy for no connection stays fresh
+  useEffect(() => { rz.openFinder(); }, [rz.index]);
+  const heldOf = useMemo(() => { const found = Resumes.match(rz.items, jobs); return new Map(rz.items.filter(x => found.has(x.k)).map(x => [found.get(x.k).id, x])); }, [rz.items, jobs]);
   const tabMeta = TABS.find(t => t.id === tab) || TABS[0];
   const shared = T('所有地区共用','Shared by all regions');
   const eyebrow = tabMeta.scope === 'region' ? regionLabel : shared;
@@ -3570,6 +3585,19 @@ function RegionApp({ region, tab, go, openJobId, setOpenJobId, trackerStatus, fo
   if (tab === 'ghost') return <><SubNav tab={tab} go={go}/><GhostTab old={<OldSaved jobs={jobs} onFill={()=>setGhostFill(n=>n+1)}/>} key={ghostFill} eyebrow={eyebrow} /></>;
   if (tab === 'apply') return <><SubNav tab={tab} go={go}/><ApplyTab openSettings={openSettings} desk={desk} go={go}/></>;
   if (tab === 'about') return <AboutTab go={go} openSettings={openSettings}/>;
+  const renderJob = (job, from = '') => <WithResumes rz={rz}><JobDetail key={job.id}
+    kit={desk.kits.find(k=>k.jobRef?.region===region&&String(k.jobRef.id)===String(job.id))}
+    desk={desk} region={region} job={job} resumeDb={resumeDb} formatting={formatting} glossary={glossary} library={library}
+    jobs={jobs} setJobs={setJobs} iv={iv} go={go} fromInterviews={from === 'interviews'} fromResumes={from === 'resumes'} rz={rz} held={heldOf.get(job.id)}
+    onBack={from ? () => go(from === 'resumes' ? 'library' : from) : () => { setFocusJob(job.id); setOpenJobId(null); }}
+    onOpenProfile={()=>go('profile')}/></WithResumes>;
+  const uploads = <LibraryTab library={library} setLibrary={setLibrary} updateSections={updateSections} />;
+  // The finder reads its own files, so it stands also while, or when, the others cannot be read. Without them the list of uploaded resumes stands below.
+  // What is not read yet, or failed, counts as absent there: nothing old or empty from memory can be saved from that page.
+  if (tab === 'library' && !rz.missing) {
+    const read = loadErr ? [] : jobs, again = () => { if (loadErr) setAttempt(a => a + 1); if (sharedErr) onRetryShared(); };
+    return <ResumesTab rz={{...rz, openFinder: retry => { rz.openFinder(retry); if (retry) again(); }}} loading={loading} rows={bookRows(read, region, desk)} jobs={read} go={go} hash={hash} library={sharedLoading || sharedErr ? [] : library} uploads={uploads} renderJob={job => renderJob(job, 'resumes')}/>;
+  }
   const today = tab === 'now' || tab === 'tracker';
   if (loading) return (
     <>
@@ -3604,19 +3632,13 @@ function RegionApp({ region, tab, go, openJobId, setOpenJobId, trackerStatus, fo
   );
 
   const openJob = today ? jobs.find(j=>j.id===openJobId) : null;
-  const renderJob = (job, fromInterviews = false) => <JobDetail key={job.id}
-    kit={desk.kits.find(k=>k.jobRef?.region===region&&String(k.jobRef.id)===String(job.id))}
-    desk={desk} region={region} job={job} resumeDb={resumeDb} formatting={formatting} glossary={glossary} library={library}
-    jobs={jobs} setJobs={setJobs} iv={iv} go={go} fromInterviews={fromInterviews}
-    onBack={fromInterviews ? () => go('interviews') : () => { setFocusJob(job.id); setOpenJobId(null); }}
-    onOpenProfile={()=>go('profile')}/>;
   if (tab === 'interviews') {
     if (desk.loading && ['application', 'practise'].includes(interviewPage.page)
       && !jobs.some(job => String(job.id) === interviewPage.id)) return <DeskSkeleton/>;
     const applications = bookRows(jobs, region, desk);
     const kit = desk.kits.find(k => Ledger.countryOf(k) === region && `kit-${k.id}` === interviewPage.id);
     const standalone = kit && { kit, kitOnly: true, job: { id: `kit-${kit.id}`, company: kit.company, role: kit.role, location: kit.location } };
-    return <InterviewsView route={interviewPage} iv={iv} applications={applications} standalone={standalone} go={go} renderJob={job => renderJob(job, true)}/>;
+    return <InterviewsView route={interviewPage} iv={iv} applications={applications} standalone={standalone} go={go} renderJob={job => renderJob(job, 'interviews')}/>;
   }
 
   return (
@@ -3627,7 +3649,7 @@ function RegionApp({ region, tab, go, openJobId, setOpenJobId, trackerStatus, fo
       {openJob && renderJob(openJob)}
       {tab==='profile' && <ProfileTab sections={sections} updateSections={updateSections} formatting={formatting} setFormatting={setFormatting} glossary={glossary} setGlossary={setGlossary} region={region} resumeDb={resumeDb} />}
       {tab==='diagnosis' && <DiagnosisTab diagnosis={diagnosis} setDiagnosis={setDiagnosis} />}
-      {tab==='library' && <LibraryTab library={library} setLibrary={setLibrary} updateSections={updateSections} />}
+      {tab==='library' && uploads}
       {tab==='insights'&& <InsightsTab desk={desk} jobs={jobs} regionName={regionLabel} onWorking={()=>go('tracker', { status: jobs.some(j => j.status === 'working') ? 'working' : null })} onAdd={()=>go('addjob')} />}
       {tab==='watchdog'&& <WatchdogTab region={region} jobs={jobs} setJobs={setJobs} resumeDb={resumeDb} onOpenKey={opener => openSettings(opener, '#set-key')} openSettings={openSettings} />}
     </>
@@ -3776,6 +3798,7 @@ function App() {
   const [connGen, setConnGen] = useState(0);   // bumped by every reconnect: the region part mounts again and reads its file
   const repo = ghCfg().repo;
   const iv = useInterviews(connGen, repo);
+  const rz = useResumes(connGen, repo);
   // true while the shared files are being read again (Try again, a reconnect): the shared views show a loading state,
   // not what is still in memory — empty after a failed read, the other repository's after switching — which a save in
   // that window used to write back (fixed 2026-09-23). The error stays until a new read has worked.
@@ -3810,7 +3833,7 @@ function App() {
           loadJsonStrict('library'),
           loadJsonStrict('diagnosis'),
         ]);
-      } catch (e) { setSharedErr(e); setSharedLoading(false); setLoaded(true); FirstRead.fail(()=>new Promise(resolve=>{sharedRetryDone.current=resolve;setSharedTry(n=>n+1);}),T,true,'shared',e); sharedRetryDone.current?.();sharedRetryDone.current=null;return; }
+      } catch (e) { setSharedErr(e); setSharedLoading(false); setLoaded(true); if (!await resumesKept()) FirstRead.fail(()=>new Promise(resolve=>{sharedRetryDone.current=resolve;setSharedTry(n=>n+1);}),T,true,'shared',e); sharedRetryDone.current?.();sharedRetryDone.current=null;return; }
       setSharedErr(null); FirstRead.ready('shared');
       setDiagnosis(diag && !Array.isArray(diag) ? diag : null);
       let secs = rawSecs;
@@ -3968,6 +3991,8 @@ function App() {
                 setOpenJobId={setOpenJobId}
                 trackerStatus={trackerStatus}
                 iv={iv}
+                rz={rz}
+                hash={route.hash}
                 interviewPage={interviewRoute(route.hash)}
                 forYou={route.hash==='#foryou'}
                 onCount={setJobCount}

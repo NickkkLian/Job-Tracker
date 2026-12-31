@@ -65,6 +65,14 @@ and busy mixes. `red` uses `BASELINE_ROOT` (default `.tmp/baseline`) for the gap
 check. Results go to the parent workspace's `evidence/red` or `evidence/green`.
 The shared measurement helper includes visible descendants of `display: contents`.
 
+`resumes.test.mjs` covers how a version finds its application, the words to say now, the finder's search and the groups of
+one thing. `resumes.browser.mjs` covers the finder, the version page, the status button, Facts, the first question on the
+first phone screen, the kept copy without a connection, the library without resume files, the demo and Chinese:
+
+```sh
+HARNESS_ROOT=/absolute/path/to/app-harness HARNESS_HTTP=1 HARNESS_OFFLINE=1 TMPDIR=/absolute/path/to/job/tmp node test/resumes.browser.mjs
+```
+
 `today.browser.mjs` covers the Today page's four groups (sent, not sent yet, held back, saved), that marking sent
 and editing keep every field of a record, folding of older weeks, and phone, theme and language layout:
 
