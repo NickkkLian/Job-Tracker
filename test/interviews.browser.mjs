@@ -72,13 +72,16 @@ async function reveal(page) {
 
 try {
   const eager = privatePage({ seed: { [bank]: bankDoc }, big: [bank] });
-  await scenario('Today opens without interview reads; Interview uses the blob and first save creates practice only', eager.url + '?tab=tracker', async page => {
+  await scenario('Today reads the dates of interviews only, never the question bank; Interview uses the blob and first save creates practice only', eager.url + '?tab=tracker', async page => {
     await until(page, 'li.job[data-job="iv-job"] .job-open');
-    assert.deepEqual(await page.eval('__gh.log.filter(r=>r.path.startsWith("data/interview-"))'), []);
+    // the record is in talks, so the page asks once for its interview date; the large question bank waits for the Interview tab
+    const reads = () => page.eval('__gh.log.filter(r=>r.path.startsWith("data/interview-")).map(r=>r.method+" "+r.path)');
+    await page.until('__gh.log.some(r=>r.path.startsWith("data/interview-"))');
+    assert.deepEqual(await reads(), [`GET ${practice}`]);
     await click(page, 'li.job[data-job="iv-job"] .job-open');
     await until(page, '#jt-interview');
     assert.equal(await page.eval('document.querySelector(".jt [role=tab]").id'), 'jt-interview');
-    assert.equal(await page.eval('__gh.log.filter(r=>r.path.startsWith("data/interview-")).length'), 0);
+    assert.deepEqual(await reads(), [`GET ${practice}`]);
     await click(page, '#jt-interview');
     await until(page, size);
     await page.until(`__gh.log.some(r=>r.method==="GET-BLOB"&&r.path.startsWith(${quote(bank)}))`);
