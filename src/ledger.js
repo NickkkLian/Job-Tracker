@@ -98,7 +98,7 @@ const Ledger = (() => {
     if (status === 'working') next.markedWorkingAt = now.toISOString();
     return next;
   }
-  const isReply = row => row.record?.outcome ? ['declined','interview','offer'].includes(row.record.outcome) : ['talking','offer','working'].includes(row.state);
+  const isReply = row => row.record?.outcome ? ['declined','interview','offer'].includes(row.record.outcome) : ['talking','offer','working'].includes(row.state) || row.job?.status === 'interview_rejected';
   return {QUIET_AFTER_DAYS,READY_WINDOW_DAYS,DEADLINE_WINDOW_DAYS,age,inPeriod,steps,openSteps,state,entries,countryOf,counted,sentKits,applications,linkedStatus,jobStatusPatch,progressForStatus,isReply};
 })();
 

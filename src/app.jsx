@@ -3245,19 +3245,20 @@ function InsightsTab({ jobs, regionName, onWorking, onAdd, desk }) {
   const stats = useMemo(() => {
     const total  = tracked.length;
     const applied = tracked.filter(j => j.status !== 'interested').length;
-    // Working counts as a response and as an offer: a job you work in answered you and hired you (see pipelineCounts)
-    const responded = tracked.filter(j => ['interviewing','offered','working','interview_rejected'].includes(j.status)).length;
+    const answers   = monthRows.filter(Ledger.isReply).length;   // a no is an answer too, as in "replies" above
+    // Working counts as an offer: a job you work in hired you (see pipelineCounts)
     const offered   = tracked.filter(j => ['offered','working'].includes(j.status)).length;
-    const responseRate = applied ? Math.round(responded/applied*100) : 0;
+    const responseRate = applied ? Math.round(answers/applied*100) : 0;
     const offerRate    = applied ? Math.round(offered/applied*100) : 0;
     const now  = Date.now();
     const last7  = tracked.filter(j=>now-new Date(j.dateAdded).getTime()<7*86400000).length;
     const last30 = tracked.filter(j=>now-new Date(j.dateAdded).getTime()<30*86400000).length;
     const coMap = {}; tracked.forEach(j=>{if(j.company) coMap[j.company]=(coMap[j.company]||0)+1;});
     const topCos = Object.entries(coMap).sort((a,b)=>b[1]-a[1]).slice(0,5);
-    const upcoming = jobs.filter(j=>j.status==='interested' && (ApplyKits.days(j.applicationDeadline,localISO(new Date())) ?? (new Date(j.applicationDeadline)>new Date() ? 0 : -1)) >= 0)
+    // the same jobs Today counts as open: one that is held back, or whose kit is already sent, closes nothing for the person
+    const upcoming = tracked.filter(j=>j.status==='interested' && Book.group(j,'saved')!=='hold' && (ApplyKits.days(j.applicationDeadline,localISO(new Date())) ?? (new Date(j.applicationDeadline)>new Date() ? 0 : -1)) >= 0)
       .sort((a,b)=>new Date(a.applicationDeadline)-new Date(b.applicationDeadline)).slice(0,5);
-    return { responseRate, offerRate, last7, last30, topCos, total, applied, upcoming };
+    return { answers, responseRate, offerRate, last7, last30, topCos, total, applied, upcoming };
   }, [jobs, desk.kits, desk.progress]);
 
   // ── the signature panel: the CEC hours ledger. Every working job's counted hours add up to the total counted ──
@@ -3282,6 +3283,8 @@ function InsightsTab({ jobs, regionName, onWorking, onAdd, desk }) {
     : T('把在职岗位的状态设为「在职·计工时」，填上入职日期和每周工时，这里才开始计数。','Set a job to Working (CEC hours) with a start date and weekly hours to start counting.');
 
   const p = pipelineCounts(tracked);
+  const listed = bookRows(jobs, regionNow, desk);   // Today's list, so the numbers here split the way its four groups do
+  const notSent = listed.filter(r => r.group !== 'sent'), noDate = listed.filter(r => r.group === 'sent' && !r.day).length;
   const states = standRows(p);   // the bar, the table and the check below it name the same states in the same order
   const sum = states.reduce((a, r) => a + r.n, 0);
   const mark = (a, b) => a === b ? <span className="ok">✓</span> : <span className="bad">{T(`✗ 差 ${Math.abs(a - b)}`, `✗ off by ${Math.abs(a - b)}`)}</span>;
@@ -3344,9 +3347,9 @@ function InsightsTab({ jobs, regionName, onWorking, onAdd, desk }) {
       ) : (
         <>
 <details className="insights-extra" open><summary>{T('申请统计','Application statistics')}<Icon name="down" size={14}/></summary><div className="stats">
-            <div className="stat" data-entry="tile"><span className="big">{stats.total}</span><span className="lbl">{T('追踪中','tracked')}</span><small className="amt">{T(`${p.interested} 条还没投`, `${p.interested} not sent yet`)}</small></div>
+            <div className="stat" data-entry="tile"><span className="big">{stats.total}</span><span className="lbl">{T('追踪中','tracked')}</span><small className="amt">{T(`${notSent.length} 条没投`, `${notSent.length} not sent`)}{notSent.length > 0 && T('：', ': ') + [['wait','待投','to send'],['hold','暂缓','held back'],['saved','已收藏','saved']].map(([g, zh, en]) => [notSent.filter(r => r.group === g).length, T(zh, en)]).filter(x => x[0]).map(x => x.join(' ')).join(T('，', ', '))}</small></div>
             <div className="stat" data-entry="tile"><span className="big">{stats.last7}</span><span className="lbl">{T('本周新增','added this week')}</span><small className="amt">{T(`30 天内 ${stats.last30}`, `${stats.last30} in 30 days`)}</small></div>
-            <div className="stat" data-entry="tile"><span className="big">{stats.responseRate}%</span><span className="lbl">{T('回应率','response rate')}</span><small className="amt">{T(`基于 ${stats.applied} 条已投`, `of ${stats.applied} sent`)}</small></div>
+            <div className="stat" data-entry="tile"><span className="big">{stats.responseRate}%</span><span className="lbl">{T('回应率','response rate')}</span><small className="amt">{T(`${stats.applied} 条已投，${stats.answers} 条有回复`, `${stats.answers} ${plural(stats.answers,'answer','answers')} to ${stats.applied} sent`)}</small></div>
             <div className="stat" data-entry="tile"><span className="big">{stats.offerRate}%</span><span className="lbl">{T('Offer 率','offer rate')}</span><small>{T(`基于 ${stats.applied} 条已投`,`of ${stats.applied} sent`)}</small></div>
           </div>
           <div className="insights-grid">
@@ -3359,7 +3362,7 @@ function InsightsTab({ jobs, regionName, onWorking, onAdd, desk }) {
               </div>
             </div>
             {view === 'chart' ? (
-              p.apps > 0 ? <StandBar p={p} /> : <p className="hint">{T('还没有投出去的申请。','No applications sent yet.')}</p>
+              p.apps > 0 ? <><StandBar p={p} />{noDate > 0 && <p className="hint">{T(`其中 ${noDate} 条没有记录投递日期，「今天」页的每日条形图里没有它们。`, `${noDate} of them ${plural(noDate,'has','have')} no sending date, so the daily bars on Today leave ${plural(noDate,'it','them')} out.`)}</p>}</> : <p className="hint">{T('还没有投出去的申请。','No applications sent yet.')}</p>
             ) : (
               <div className="tablewrap">
                 <table className="data">

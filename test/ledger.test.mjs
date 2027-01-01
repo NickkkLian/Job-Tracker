@@ -82,6 +82,8 @@ test('tracker moves keep linked progress coherent for every stored status',()=>{
 });
 test('withdrawals are excluded from reply totals',()=>{
  assert.equal(L.isReply({record:{outcome:'withdrawn'},state:'closed'}),false);
+ assert.equal(L.isReply({job:{status:'interview_rejected'},state:'closed'}),true);
+ assert.equal(L.isReply({job:{status:'rejected'},state:'closed'}),false,'closed without a recorded answer');
  for(const outcome of ['declined','interview','offer'])assert.equal(L.isReply({record:{outcome},state:'closed'}),true);
 });
 test('working preserves an existing offer date and note, and outcomes do not invent send dates',()=>{
