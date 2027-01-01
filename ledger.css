@@ -19,7 +19,7 @@ input,select,textarea{transition:none!important}
 .btn-link{padding:.25rem .5rem;min-height:2.25rem}
 .card{background:var(--surface);border:0;border-radius:.5rem;box-shadow:none;padding:1.25rem}
 .card .card{background:transparent}
-.eyebrow{display:none}
+.eyebrow{display:none}.diag>.eyebrow{display:block}
 .shell{display:block;max-width:none;margin:0;padding:0;min-height:0;background:none}
 .main{margin:0;padding:2rem;min-width:0;width:100%;max-width:none}
 .main-in{max-width:113.1rem;width:100%;margin:0 auto;padding:0}

@@ -206,3 +206,17 @@ test('rows of the same employer come first, and only a real match counts', () =>
   assert.deepEqual([...found.rows].map(r => r.id), ['near']);
   assert.equal(Interviews.nearby(rows, 'process', 'banking', 'large').own.length, 0);
 });
+
+test('an interview still to come is named with its day and hour; one that is over, or has no date, is not', () => {
+  const view = read('../src/interviews.jsx'), from = view.indexOf('function interviewDate('), to = view.indexOf('// the same, for a page');
+  assert.ok(from > 0 && to > from);
+  const meetingOf = new Function('T', 'Interviews', 'React', view.slice(from, view.indexOf('\n}\n', from) + 3)
+    + view.slice(view.indexOf('function meetingOf('), to) + '\nreturn meetingOf;')((zh, en) => en, Interviews);
+  const day = new Date(Date.now() + 5 * 864e5), written = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')}T14:30`;
+  const iv = at => ({ practice: { value: { ...plain(Interviews.emptyPractice()), apps: { sample: { at } } } } });
+  assert.match(meetingOf(iv(written), 'sample'), /^Interview \w{3}\b.*\b14:30$/);
+  assert.equal(meetingOf(iv('2026-03-03T14:30'), 'sample'), '');
+  assert.equal(meetingOf(iv(''), 'sample'), '');
+  assert.equal(meetingOf(iv(written), 'another'), '');
+  assert.equal(meetingOf({ practice: {} }, 'sample'), '');
+});

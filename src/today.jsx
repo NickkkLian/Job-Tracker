@@ -54,7 +54,7 @@ function waitingItems(rows, jobs, region, desk, today) {
   return {entries, answers, yours, asks, soon, later, left};
 }
 
-function TodayTab({region, jobs, setJobs, desk, onOpen, go, resumeDb, formatting, initialStatus, focusJobId, onFocused, forYou, openSettings}) {
+function TodayTab({region, jobs, setJobs, desk, iv, onOpen, go, resumeDb, formatting, initialStatus, focusJobId, onFocused, forYou, openSettings}) {
   const view = bookViews[region] || (bookViews[region] = {scope:'', sort:'day', search:'', tier:'all', state:'', teer:'', open:{}, shown:FIRST_ROWS, tierShown:{}});
   const [, redraw] = useState(0);
   const set = patch => { if (NEW_LIST.some(k => k in patch && patch[k] !== view[k])) Object.assign(view, {shown: FIRST_ROWS, tierShown: {}, jump: '', reveal: ''}); Object.assign(view, patch); redraw(n => n + 1); };
@@ -66,6 +66,8 @@ function TodayTab({region, jobs, setJobs, desk, onOpen, go, resumeDb, formatting
   const byGroup = {sent: rows.filter(r => r.group === 'sent'), wait: rows.filter(r => r.group === 'wait'), hold: rows.filter(r => r.group === 'hold'), saved: rows.filter(r => r.group === 'saved')};
   const scope = view.scope || ['sent','wait','saved','hold'].find(k => byGroup[k].length) || 'sent';
   const items = waitingItems(rows, jobs, region, desk, today);
+  useMeeting(iv, items.answers.length > 0);
+  const meets = item => item.type === 'answer' ? meetingOf(iv, item.row.job?.id ?? item.row.id) : '';
   const hidden = item => snoozed[item.key] > Date.now() || doneMap[item.key];
 
   const foldTier = (tier, open) => setFolds(old => { const next = {...old, [tier]: open}; writeMap(`jobapp:tier-folds:${region}`, next); return next; });
@@ -124,9 +126,10 @@ function TodayTab({region, jobs, setJobs, desk, onOpen, go, resumeDb, formatting
   const card = item => {
     const acts = button => <div className="acts">{button}<button type="button" className="btn ghost" disabled={item.type === 'kit' && desk.busy} onClick={() => finish(item)}>{T('完成','Done')}</button><button type="button" className="btn ghost" onClick={() => later(item)}>{T('明天再办','Not today')}</button></div>;
     if (item.type === 'answer') {
-      const row = item.row, note = String(row.record?.outcomeNote || row.job?.notes || '').split(/\n/)[0];
-      return <article className="now-card" key={item.key}><p className="kind">{stateName(row.state)}</p><h2>{row.company}</h2><p className="role">{row.role}</p>{note && <p className="more">{note}</p>}
-        {acts(<button type="button" className="btn first" data-card-open={item.key} onClick={() => openEntry(row)}>{T('打开并回复','Open and answer')}</button>)}</article>;
+      const row = item.row, meeting = meets(item), note = String(row.record?.outcomeNote || row.job?.notes || '').split(/\n/)[0];
+      return <article className="now-card" key={item.key}><p className="kind">{meeting || stateName(row.state)}</p><h2>{row.company}</h2><p className="role">{row.role}</p>{note && <p className="more">{note}</p>}
+        {acts(meeting ? <InterviewLink className="btn first" data-card-open={item.key} go={go} page="practise" id={row.job?.id ?? row.id}>{T('练习','Practise')}</InterviewLink>
+          : <button type="button" className="btn first" data-card-open={item.key} onClick={() => openEntry(row)}>{T('打开并回复','Open and answer')}</button>)}</article>;
     }
     if (item.type === 'kit') {
       const {row, step} = item, text = kitLabel(step.text);
@@ -172,7 +175,7 @@ function TodayTab({region, jobs, setJobs, desk, onOpen, go, resumeDb, formatting
       const done = !!doneMap[item.key], a = item.ask, company = a ? a.company : item.row.company;
       const list = a ? a.jobs.map(j => <button type="button" key={j.id} className="fy-job" onClick={() => onOpen(j.id)}>{j.role}</button>) : <button type="button" className="fy-job" onClick={() => openEntry(item.row)}>{item.row.role}</button>;
       const link = a && ['account','signin','code'].includes(a.kind) && ApplyKits.url(jobLink(a.jobs[0]));
-      const what = a ? askText(a) : item.type === 'kit' ? kitLabel(item.step.text) : stateName(item.row.state);
+      const what = a ? askText(a) : item.type === 'kit' ? kitLabel(item.step.text) : meets(item) || stateName(item.row.state);
       return <li className={`fy${done ? ' done' : ''}`} key={item.key}>
         <button type="button" className="tick" disabled={desk.busy} aria-pressed={done} aria-label={T(`完成：${company}`, `Done: ${company}`)} onClick={() => { if (done) { const n = {...doneMap}; delete n[item.key]; setDone(n); writeMap('jobapp:done-for-you', n); } else finish(item); }}><Icon name="check" size={14}/></button>
         <span className="d">{item.by ? shortDay(item.by) : ''}</span><div className="fy-jobs"><b>{company}</b>{list}</div><p className="what">{what}</p>
@@ -199,7 +202,7 @@ function TodayTab({region, jobs, setJobs, desk, onOpen, go, resumeDb, formatting
     const stand = r.group === 'sent' ? whereName(r.where) : r.group === 'wait' ? needName(Book.need(job)) || T('材料已备','Papers ready') : r.group === 'hold' ? String(job.hold) : job.applicationDeadline ? T('有截止日','Has a closing date') : job.dateAdded ? T(`收藏于 ${shortDay(job.dateAdded)}`, `Saved ${shortDay(job.dateAdded)}`) : '';
     return <li key={job.id} className="job application-row" data-status={job.status} data-job={job.id} data-entry="row">
       <button type="button" className="job-open" title={`${company} · ${role}`} onClick={() => r.kitOnly ? location.hash = kitHref(r.kit) : onOpen(job.id)}>
-        <span className="when">{when}</span><b className="job-sub">{company}</b><span className="role">{role}{teer && <i className="cl" title={`TEER ${teer}`}>{teer}</i>}</span><span className={`stand${['talking','offer'].includes(r.where) ? ' hot' : ''}`}>{stand}</span>
+        <span className="when">{when}</span><b className="job-sub">{company}</b><span className="role">{role}{teer && <i className="cl" title={T('加拿大职业分类的等级', 'Level in Canada’s job classification')}>TEER {teer}</i>}</span><span className={`stand${['talking','offer'].includes(r.where) ? ' hot' : ''}`}>{stand}</span>
       </button>
       {!r.kitOnly && <details className="job-move" onKeyDown={e => {
         const d = e.currentTarget, buttons = [...d.querySelectorAll('[data-move-status]')];

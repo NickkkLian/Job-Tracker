@@ -2703,6 +2703,7 @@ function JobDetail({ region, job, resumeDb, formatting, glossary, library, jobs,
   const acts = <>{!isSent && <Btn variant="primary" onClick={() => markStatus('applied')}>{T('标记已投递','Mark sent')}</Btn>}
     {kit && <a className="btn" href={kitHref(kit)}>{T('打开投递材料包','Open the Apply kit')}</a>}</>;
   const stampAt = stamp ? `${shortDay(stamp)} ${Book.timeOf(stamp)}` : T('没有记录日期','No date recorded');
+  const meets = useMeeting(iv, state === 'talking', job.id);
   const stampBox = <SentStamp sent={isSent} got={!!proof} when={stampAt}/>;
   const oldWords = saysMore && <>
     {job.notes && <section className="sec"><h2>{T('我的备注','My notes')}</h2><p className="words">{linked(job.notes)}</p></section>}
@@ -2728,14 +2729,14 @@ function JobDetail({ region, job, resumeDb, formatting, glossary, library, jobs,
       <button type="button" className="back-link" onClick={onBack}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg>{fromInterviews ? T('面试', 'Interviews') : fromResumes ? T('简历库','Resumes') : T('全部申请','All applications')}</button>
       {desk&&<DeskError desk={desk}/>}
       {held && <div className="rz"><VersionHead item={held} name={form.company || held.emp} role={form.role || held.title} headRef={h1} does={held.does} stamp={stampBox}
-        sent={sentWords(isSent, !!proof, stamp ? shortDay(stamp) : '', Book.timeOf(stamp))} facts={<>{form.location && <span>{form.location}</span>}{pay && <span>{pay}</span>}{posting}</>}
+        sent={sentWords(isSent, !!proof, stamp ? shortDay(stamp) : '', Book.timeOf(stamp))} facts={<>{meets && <span>{meets}</span>}{form.location && <span>{form.location}</span>}{pay && <span>{pay}</span>}{posting}</>}
         acts={<>{acts}<HeaderMenu className="state-menu" label={statusName}>{STATUSES.map(st => <button type="button" role="menuitem" key={st.id} data-status-set={st.id} aria-current={form.status === st.id ? 'true' : undefined} onClick={() => { if (form.status !== st.id) markStatus(st.id); }}>{stName(st)}</button>)}</HeaderMenu></>}/></div>}
       <div className={held ? 'heldpage' : 'jobpage'}>
         <div className="job-main">
           {!held && <header className="jh">
             <h1 id="job-sheet-title" ref={h1} tabIndex={-1}>{form.company || T('（无公司）','(no company)')}</h1>
             <p className="jh-role">{form.role || T('（无职位名）','(no title)')}</p>
-            <p className="facts">{form.location && <span>{form.location}</span>}{form.salaryRange && <span>{form.salaryRange}</span>}{t && <span>{T(t.zh, t.en)}</span>}{cecShown() && teerOf(form.noc) && <span>TEER {teerOf(form.noc)}</span>}{posting}</p>
+            <p className="facts">{meets && <span>{meets}</span>}{form.location && <span>{form.location}</span>}{form.salaryRange && <span>{form.salaryRange}</span>}{t && <span>{T(t.zh, t.en)}</span>}{cecShown() && teerOf(form.noc) && <span>TEER {teerOf(form.noc)}</span>}{posting}</p>
             <div className="acts">{acts}</div>
           </header>}
           {tabList}
@@ -3648,7 +3649,7 @@ function RegionApp({ region, tab, go, openJobId, setOpenJobId, trackerStatus, fo
     <>
       <SubNav tab={tab} go={go}/>
       {tab==='addjob'  && <AddJobTab resumeDb={resumeDb} formatting={formatting} glossary={glossary} library={library} jobs={jobs} setJobs={setJobs} region={region} onSaved={id=>{setFocusJob(id);go('tracker');window.dispatchEvent(new CustomEvent('jobapp:toast',{detail:T('已加入收藏','Added to Saved')}));}} onOpenProfile={()=>go('profile')} />}
-      {today && !openJob && <TodayTab region={region} jobs={jobs} setJobs={setJobs} desk={desk} go={go} resumeDb={resumeDb} formatting={formatting} initialStatus={trackerStatus} forYou={forYou} openSettings={openSettings} onOpen={id=>setOpenJobId(id)} focusJobId={focusJob} onFocused={()=>setFocusJob(null)}/>}
+      {today && !openJob && <TodayTab region={region} jobs={jobs} setJobs={setJobs} desk={desk} go={go} resumeDb={resumeDb} formatting={formatting} initialStatus={trackerStatus} forYou={forYou} openSettings={openSettings} iv={iv} onOpen={id=>setOpenJobId(id)} focusJobId={focusJob} onFocused={()=>setFocusJob(null)}/>}
       {openJob && renderJob(openJob)}
       {tab==='profile' && <ProfileTab sections={sections} updateSections={updateSections} formatting={formatting} setFormatting={setFormatting} glossary={glossary} setGlossary={setGlossary} region={region} resumeDb={resumeDb} />}
       {tab==='diagnosis' && <DiagnosisTab diagnosis={diagnosis} setDiagnosis={setDiagnosis} />}

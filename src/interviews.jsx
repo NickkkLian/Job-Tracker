@@ -54,13 +54,14 @@ const INTERVIEW_GROUPS = [
   ['科技与媒体', 'Tech and media', [
     ['software_ai', '软件与人工智能', 'Software and AI'], ['it_services', 'IT 服务', 'IT services'], ['data_roles', '数据分析', 'Data and analytics'],
     ['telecom', '电信', 'Telecom'], ['ecommerce', '电商', 'E-commerce'], ['agencies_media', '营销机构', 'Marketing agencies'],
-    ['games_animation', '游戏与动画', 'Games and animation'], ['assistant_admin', '行政助理', 'Administrative support'],
+    ['games_animation', '游戏与动画', 'Games and animation'],
   ]],
   ['公共与专业机构', 'Public and professional', [
     ['federal', '联邦政府', 'Federal government'], ['bc_public_service', '卑诗省公共服务', 'BC Public Service'], ['city', '市政府', 'Cities'],
     ['crown_corp', '国有公司', 'Crown corporations'], ['post_secondary', '高校', 'Universities'], ['schools_education', '学区', 'School boards'],
     ['health_care', '医疗机构', 'Health authorities'], ['nonprofit_arts', '非营利机构', 'Non-profits'], ['law_immigration', '律所与移民服务', 'Law and immigration'],
     ['real_estate_property', '房地产', 'Property'], ['consulting_research', '咨询与研究', 'Consulting and research'],
+    ['assistant_admin', '行政助理', 'Administrative support'],
   ]],
   ['商贸与工业', 'Shops, trade and industry', [
     ['food_service', '餐饮', 'Food service'], ['retail', '零售', 'Retail'], ['hotels_tourism', '酒店与旅游', 'Hotels and tourism'],
@@ -148,7 +149,7 @@ function useInterviews(generation, repo) {
     refresh(n => n + 1);
     if (!DEMO) ghWrite(Interviews.PRACTICE_PATH, value, { interviewConnection: connection, delay }).catch(dispatchSaveErr);
   };
-  return { ...store, open, update, retry: kind => load(kind, true), connected: Boolean(repo) || DEMO };
+  return { ...store, open, update, retry: kind => load(kind, true), read: kind => load(kind), connected: Boolean(repo) || DEMO };
 }
 
 function InterviewReadStatus({ iv, kind }) {
@@ -163,9 +164,9 @@ function InterviewReadStatus({ iv, kind }) {
   </div>;
 }
 
-function InterviewLink({ go, page, id, tab = 'interviews', region, className, children }) {
+function InterviewLink({ go, page, id, tab = 'interviews', region, className, children, ...rest }) {
   const hash = interviewHash(page, id);
-  return <a href={tab === 'interviews' ? interviewHref(hash, region) : tabHref(tab)} className={className} onClick={event => {
+  return <a href={tab === 'interviews' ? interviewHref(hash, region) : tabHref(tab)} className={className} {...rest} onClick={event => {
     if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
     go(tab, { hash, region });
@@ -274,6 +275,17 @@ function interviewDate(value, weekday) {
   return new Intl.DateTimeFormat(T('zh-CN', 'en-CA'), {
     weekday, month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', hourCycle: 'h23',
   }).format(date);
+}
+
+// "Interview Wed, Mar 3, 14:30" for an application whose interview is still to come, else ''
+function meetingOf(iv, id) {
+  const at = iv.practice.value && Interviews.entry(iv.practice.value, 'apps', id)?.at;
+  return at && +new Date(at) >= Date.now() ? T('面试 ', 'Interview ') + interviewDate(at, 'short') : '';
+}
+// the same, for a page that has not read the practice file yet; it reads only when someone is talking
+function useMeeting(iv, talking, id) {
+  useEffect(() => { if (talking) void iv.read('practice'); }, [talking, iv.connected]);
+  return talking ? meetingOf(iv, id) : '';
 }
 
 function interviewQuestionsFor(rows, job, details) {
