@@ -199,7 +199,10 @@ function TodayTab({region, jobs, setJobs, desk, iv, onOpen, go, resumeDb, format
   const row = r => {
     const job = r.job, role = job.role || T('（无职位名）','(no title)'), company = job.company || T('（无公司）','(no company)'), teer = teerNumber(job);
     const when = whenOf(r);
-    const stand = r.group === 'sent' ? whereName(r.where) : r.group === 'wait' ? needName(Book.need(job)) || T('材料已备','Papers ready') : r.group === 'hold' ? String(job.hold) : job.applicationDeadline ? T('有截止日','Has a closing date') : job.dateAdded ? T(`收藏于 ${shortDay(job.dateAdded)}`, `Saved ${shortDay(job.dateAdded)}`) : '';
+    // only a written date can have passed: the field also takes words such as "Rolling"
+    const over = r.group !== 'sent' && /^\d{4}-\d\d-\d\d/.test(job.applicationDeadline || '') && Book.daysBetween(today, Book.dayOf(job.applicationDeadline)) < 0;
+    const state = r.group === 'sent' ? whereName(r.where) : r.group === 'wait' ? needName(Book.need(job)) || T('材料已备','Papers ready') : r.group === 'hold' ? String(job.hold) : job.applicationDeadline ? T('有截止日','Has a closing date') : job.dateAdded ? T(`收藏于 ${shortDay(job.dateAdded)}`, `Saved ${shortDay(job.dateAdded)}`) : '';
+    const stand = !over ? state : r.group === 'saved' ? T('截止日已过','Closing date passed') : T(`截止日已过。${state}`, `Closing date passed. ${state}`);
     return <li key={job.id} className="job application-row" data-status={job.status} data-job={job.id} data-entry="row">
       <button type="button" className="job-open" title={`${company} · ${role}`} onClick={() => r.kitOnly ? location.hash = kitHref(r.kit) : onOpen(job.id)}>
         <span className="when">{when}</span><b className="job-sub">{company}</b><span className="role">{role}{teer && <i className="cl" title={T('加拿大职业分类的等级', 'Level in Canada’s job classification')}>TEER {teer}</i>}</span><span className={`stand${['talking','offer'].includes(r.where) ? ' hot' : ''}`}>{stand}</span>

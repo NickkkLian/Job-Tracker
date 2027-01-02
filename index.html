@@ -3,7 +3,7 @@
 <html lang="en" data-suite-scale="fluid">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="script-src 'self' 'sha256-3zLLbLXBlNx34slDVnv9zr94g8i+6uj1q9Pt67qLNQo=' 'sha256-NRpteoAVfVihvCEQ3QMf/H/h7qCficmenJ6kk2FRouA=' 'sha256-1lt1JlYF7m66Y0fdxs4BdOVS4Teb8gt1K9P5wWNJIJc=' 'sha256-XgwJWzKgjwsxDdH4KymknCGGtBtAXMrD2pNP1vh3Vds='">
+<meta http-equiv="Content-Security-Policy" content="script-src 'self' 'sha256-3zLLbLXBlNx34slDVnv9zr94g8i+6uj1q9Pt67qLNQo=' 'sha256-NRpteoAVfVihvCEQ3QMf/H/h7qCficmenJ6kk2FRouA=' 'sha256-1lt1JlYF7m66Y0fdxs4BdOVS4Teb8gt1K9P5wWNJIJc=' 'sha256-U5p6uvW9Y2sniRcsf8yCg/ayS5C6SDXR21fSy3RN2/U='">
 <script>/*zoom-unit*/(function(){try{if(!window.matchMedia||!matchMedia("(hover: hover) and (pointer: fine)").matches)return;var r=document.documentElement;function s(){if(outerWidth>0)r.style.setProperty("--win-w",outerWidth+"px")}s();["resize","load","pageshow"].forEach(function(e){addEventListener(e,s)})}catch(e){}})();</script>
 <script src="assets/settings-standard/core.js"></script>
 <script src="assets/settings-standard/save-status.js"></script>
@@ -2124,7 +2124,9 @@ function TodayTab({ region, jobs, setJobs, desk, iv, onOpen, go, resumeDb, forma
   const row = (r) => {
     const job = r.job, role = job.role || T("（无职位名）", "(no title)"), company = job.company || T("（无公司）", "(no company)"), teer = teerNumber(job);
     const when = whenOf(r);
-    const stand = r.group === "sent" ? whereName(r.where) : r.group === "wait" ? needName(Book.need(job)) || T("材料已备", "Papers ready") : r.group === "hold" ? String(job.hold) : job.applicationDeadline ? T("有截止日", "Has a closing date") : job.dateAdded ? T(`收藏于 ${shortDay(job.dateAdded)}`, `Saved ${shortDay(job.dateAdded)}`) : "";
+    const over = r.group !== "sent" && /^\d{4}-\d\d-\d\d/.test(job.applicationDeadline || "") && Book.daysBetween(today, Book.dayOf(job.applicationDeadline)) < 0;
+    const state = r.group === "sent" ? whereName(r.where) : r.group === "wait" ? needName(Book.need(job)) || T("材料已备", "Papers ready") : r.group === "hold" ? String(job.hold) : job.applicationDeadline ? T("有截止日", "Has a closing date") : job.dateAdded ? T(`收藏于 ${shortDay(job.dateAdded)}`, `Saved ${shortDay(job.dateAdded)}`) : "";
+    const stand = !over ? state : r.group === "saved" ? T("截止日已过", "Closing date passed") : T(`截止日已过。${state}`, `Closing date passed. ${state}`);
     return /* @__PURE__ */ React.createElement("li", { key: job.id, className: "job application-row", "data-status": job.status, "data-job": job.id, "data-entry": "row" }, /* @__PURE__ */ React.createElement("button", { type: "button", className: "job-open", title: `${company} · ${role}`, onClick: () => r.kitOnly ? location.hash = kitHref(r.kit) : onOpen(job.id) }, /* @__PURE__ */ React.createElement("span", { className: "when" }, when), /* @__PURE__ */ React.createElement("b", { className: "job-sub" }, company), /* @__PURE__ */ React.createElement("span", { className: "role" }, role, teer && /* @__PURE__ */ React.createElement("i", { className: "cl", title: T("加拿大职业分类的等级", "Level in Canada’s job classification") }, "TEER ", teer)), /* @__PURE__ */ React.createElement("span", { className: `stand${["talking", "offer"].includes(r.where) ? " hot" : ""}` }, stand)), !r.kitOnly && /* @__PURE__ */ React.createElement("details", { className: "job-move", onKeyDown: (e) => {
       const d = e.currentTarget, buttons = [...d.querySelectorAll("[data-move-status]")];
       if (e.key === "Escape") {

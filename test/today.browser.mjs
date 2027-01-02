@@ -165,5 +165,16 @@ try{
    if(words[0]==='No reply yet'){await p.click('.topbar [data-suite-entry=language], .topbar [aria-label*="中文"], .topbar [aria-label*="anguage"]');await p.until("document.querySelector('.stand-list span').textContent==='未回复'");}
   }
  });
+ // 2027-01-01: a saved job went on saying "Has a closing date" after that date had passed
+ await scenario('an unsent job says when its closing date has passed; the day itself, free text and sent ones do not',async p=>{
+  const stand=id=>p.eval(`document.querySelector('li.job[data-job=${id}] .stand').textContent`);
+  const sent=await stand('gone-sent');assert.doesNotMatch(sent,/Closing/);
+  await open(p,'saved');
+  assert.deepEqual([await stand('gone'),await stand('last-day'),await stand('words')],['Closing date passed','Has a closing date','Has a closing date']);
+  await open(p,'hold');assert.equal(await stand('gone-held'),'Closing date passed. Doubtful advert.');
+  await open(p,'wait');assert.equal(await stand('gone-ready'),'Closing date passed. Ready to send');
+  assert.equal(await writes(p),0);
+ },{[FILE]:[job('gone',{applicationDeadline:day(1)}),job('last-day',{applicationDeadline:day(0)}),job('words',{applicationDeadline:'January 15'}),
+  job('gone-held',{applicationDeadline:day(1),hold:'Doubtful advert.'}),job('gone-ready',{applicationDeadline:day(1),prepared:day(3),need:'ready'}),job('gone-sent',{applicationDeadline:day(1),status:'applied',appliedAt:at(2)})]});
 }finally{await browser.close();}
 console.log(`Today browser: ${passed} passed; ${failed} failed.`);process.exitCode=failed?1:0;
